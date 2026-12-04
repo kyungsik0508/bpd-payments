@@ -11,7 +11,7 @@
 const PASSCODE = '여기에-비밀번호';
 const STAFF_PASSCODE = '여기에-올리기-비밀번호';
 
-const VERSION = 8;
+const VERSION = 9;
 
 const SHEET_NAME = '입금 요청';
 const CASH_NAME = '현금 매출 및 보유';
@@ -563,7 +563,8 @@ function scoreRow_(text, row) {
     if (seen[w] || w.length < 2 || /^\d+$/.test(w)) return;
     seen[w] = 1;
     if (t.indexOf(w) < 0) return;
-    if (w.charAt(0) === '#') s += 4; else if (words < 3) { words++; s += 1; }
+    // 긴 낱말일수록 그 줄만의 이름일 가능성이 높다 ('보험'보다 '법률보호보험').
+    if (w.charAt(0) === '#') s += 4; else if (words < 3) { words++; s += w.length >= 4 ? 2 : 1; }
   });
   if (row.date && t.indexOf(row.date.replace(/-/g, '')) >= 0) s += 1;
   return s;
@@ -639,7 +640,9 @@ function reorgIn_(ss, tz, onlyLink) {
     const open = rows.filter(function (x) { return !used[x.key]; });
     const base = open.length ? open : rows;
     const sum = open.reduce(function (a, x) { return a + (isFinite(x.amount) ? x.amount : 0); }, 0);
-    const title = base.length === 1 ? label_(base[0]) : base.map(function (x) { return x.detail || x.item; }).join(' / ').slice(0, 120);
+    const names = [];
+    base.forEach(function (x) { const n = x.detail || x.item; if (n && names.indexOf(n) < 0) names.push(n); });
+    const title = names.length === 1 ? label_(base[0]) : names.join(' / ').slice(0, 120);
     rest.forEach(function (r, i) {
       put(r, { kind: kindOf(base), date: base[0].date || day_(values[r][C['날짜']], tz), title: title, amount: i === 0 && open.length ? Math.round(sum * 100) / 100 : '',
         method: uniq_(base.map(function (x) { return x.method; })), category: uniq_(base.map(function (x) { return x.cat; })), payee: uniq_(base.map(function (x) { return x.payee; })) });
