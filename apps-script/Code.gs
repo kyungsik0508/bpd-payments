@@ -11,6 +11,8 @@
 const PASSCODE = '여기에-비밀번호';
 const STAFF_PASSCODE = '여기에-올리기-비밀번호';
 
+const VERSION = 4;
+
 const SHEET_NAME = '입금 요청';
 const CASH_NAME = '현금 매출 및 보유';
 const FILES_NAME = '자료';
@@ -22,6 +24,12 @@ const COLS = {
   seenAt: '확인 시각', paidAt: '완료 시각', createdAt: '등록일'
 };
 const FILE_COLS = ['파일 ID', '종류', '날짜', '제목', '금액(EUR)', '파일명', '형식', '크기(KB)', '올린 사람', '올린 시각', '링크'];
+const INVOICE_NAME = '매입 자료';
+const INVOICE_COLS = ['인보이스 일자', '인보이스 번호', '공급처', '내용', '금액', '통화', '입고일', '비고', '증빙 파일', '올린 사람', '등록 시각'];
+const SETTLE_NAME = '월별 매출 정산서';
+const SETTLE_COLS = ['대상 월', '채널', '총매출(EUR)', '환불(EUR)', '수수료(EUR)', '입금액(EUR)', '비고', '증빙 파일', '올린 사람', '등록 시각'];
+const CURRENCIES = ['EUR', 'KRW', 'USD'];
+const CHANNELS = ['자사몰', '매장'];
 const FILE_KINDS = ['현금 지출', '현금 매출', '매입 인보이스', '매출 정산서', '기타'];
 const FILE_TYPES = {
   'image/jpeg': 'jpg', 'image/png': 'png', 'image/webp': 'webp', 'application/pdf': 'pdf', 'text/csv': 'csv',
@@ -37,7 +45,7 @@ const MAX_FAILS = 20;        // 틀린 비밀번호가 10분 안에 이만큼 �
 const LOCK_SECONDS = 600;    // 10분 동안 모든 요청을 막는다
 
 function doGet() {
-  return json_({ ok: true, service: 'bpd-payments' });
+  return json_({ ok: true, service: 'bpd-payments', version: VERSION });
 }
 
 function configured_(v) {
@@ -70,9 +78,12 @@ function doPost(e) {
     if (a === 'set') return json_(withRole_(setStatus_(String(req.id || ''), String(req.status || '')), role));
     if (a === 'files.list') return json_(filesList_());
     if (a === 'file.get') return json_(fileGet_(String(req.id || '')));
-    if (a === 'cash.add' || a === 'file.add') {
+    if (a === 'cash.add' || a === 'file.add' || a === 'invoice.add' || a === 'settlement.add') {
       if (role !== 'staff') return json_({ ok: false, error: 'forbidden' });
-      return json_(a === 'cash.add' ? cashAdd_(req) : fileAdd_(req));
+      if (a === 'cash.add') return json_(cashAdd_(req));
+      if (a === 'invoice.add') return json_(invoiceAdd_(req));
+      if (a === 'settlement.add') return json_(settlementAdd_(req));
+      return json_(fileAdd_(req));
     }
     return json_({ ok: false, error: 'unknown_action' });
   } catch (err) {
@@ -81,7 +92,7 @@ function doPost(e) {
 }
 
 function withRole_(res, role) {
-  if (res && res.ok) { res.role = role; res.canUpload = role === 'staff'; res.categories = EXPENSE_CATEGORIES; res.kinds = FILE_KINDS; }
+  if (res && res.ok) { res.role = role; res.canUpload = role === 'staff'; res.categories = EXPENSE_CATEGORIES; res.kinds = FILE_KINDS; res.currencies = CURRENCIES; res.channels = CHANNELS; res.version = VERSION; }
   return res;
 }
 
@@ -356,14 +367,85 @@ function fileAdd_(req) {
   }
 }
 
-function filesSheet_(ss) {
-  let sh = ss.getSheetByName(FILES_NAME);
+// 탭이 없으면 머리글과 함께 새로 만든다.
+function tab_(ss, name, cols) {
+  let sh = ss.getSheetByName(name);
   if (!sh) {
-    sh = ss.insertSheet(FILES_NAME);
-    sh.getRange(1, 1, 1, FILE_COLS.length).setValues([FILE_COLS]);
+    sh = ss.insertSheet(name);
+    sh.getRange(1, 1, 1, cols.length).setValues([cols]);
     sh.setFrozenRows(1);
   }
   return sh;
+}
+
+function filesSheet_(ss) {
+  return tab_(ss, FILES_NAME, FILE_COLS);
+}
+
+function money_(v) {
+  const n = Number(String(v == null ? '' : v).replace(',', '.'));
+  return isFinite(n) ? Math.round(n * 100) / 100 : NaN;
+}
+
+// 한국 → 독일 입고 인보이스. 파일을 저장하고 "매입 자료" 탭에 한 줄을 남긴다.
+function invoiceAdd_(req) {
+  const date = /^\d{4}-\d{2}-\d{2}$/.test(String(req.date || '')) ? String(req.date) : '';
+  const received = /^\d{4}-\d{2}-\d{2}$/.test(String(req.received || '')) ? String(req.received) : '';
+  const title = clean_(req.title, 120);
+  const amount = money_(req.amount);
+  const currency = CURRENCIES.indexOf(String(req.currency)) >= 0 ? String(req.currency) : 'EUR';
+  if (!date || !title || !(amount > 0) || !req.file) return { ok: false, error: 'bad_request', message: 'fields' };
+  const by = clean_(req.by, 30);
+  const lock = LockService.getScriptLock();
+  lock.waitLock(20000);
+  try {
+    const ss = SpreadsheetApp.getActiveSpreadsheet();
+    const tz = ss.getSpreadsheetTimeZone() || 'Europe/Berlin';
+    const saved = saveFile_(ss, tz, { kind: '매입 인보이스', date: date, title: title, amount: amount, currency: currency, by: by }, req.file);
+    const sh = tab_(ss, INVOICE_NAME, INVOICE_COLS);
+    const r = nextRow_(sh.getDataRange().getValues(), [0, 3, 4]);
+    const row = [Utilities.parseDate(date, tz, 'yyyy-MM-dd'), clean_(req.number, 40), clean_(req.supplier, 80) || '주식회사 오데야', title, amount, currency,
+      received ? Utilities.parseDate(received, tz, 'yyyy-MM-dd') : '', clean_(req.note, 200), saved.url, by, new Date()];
+    sh.getRange(r, 1, 1, row.length).setValues([row]);
+    sh.getRange(r, 1).setNumberFormat('yyyy-mm-dd');
+    sh.getRange(r, 5).setNumberFormat('#,##0.00');
+    sh.getRange(r, 7).setNumberFormat('yyyy-mm-dd');
+    sh.getRange(r, 11).setNumberFormat('yyyy-mm-dd hh:mm');
+    SpreadsheetApp.flush();
+    return { ok: true, fileId: saved.id };
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+// 월별 매출 정산서. 파일을 저장하고 "월별 매출 정산서" 탭에 한 줄을 남긴다. 기존 "매장 월별 매출 정산" 탭은 건드리지 않는다.
+function settlementAdd_(req) {
+  const month = /^\d{4}-(0[1-9]|1[0-2])$/.test(String(req.month || '')) ? String(req.month) : '';
+  const channel = CHANNELS.indexOf(String(req.channel)) >= 0 ? String(req.channel) : '';
+  const gross = money_(req.gross);
+  const opt = function (v) { const n = money_(v); return v === '' || v == null ? '' : (n >= 0 ? n : NaN); };
+  const refund = opt(req.refund), fee = opt(req.fee), payout = opt(req.payout);
+  if (!month || !channel || !(gross >= 0) || !req.file) return { ok: false, error: 'bad_request', message: 'fields' };
+  if ([refund, fee, payout].some(function (v) { return v !== '' && !isFinite(v); })) return { ok: false, error: 'bad_request', message: 'amounts' };
+  const by = clean_(req.by, 30);
+  const lock = LockService.getScriptLock();
+  lock.waitLock(20000);
+  try {
+    const ss = SpreadsheetApp.getActiveSpreadsheet();
+    const tz = ss.getSpreadsheetTimeZone() || 'Europe/Berlin';
+    const saved = saveFile_(ss, tz, { kind: '매출 정산서', date: month + '-01', title: channel + ' ' + month + ' 매출 정산서', amount: gross, by: by }, req.file);
+    const sh = tab_(ss, SETTLE_NAME, SETTLE_COLS);
+    const r = nextRow_(sh.getDataRange().getValues(), [0, 1, 2]);
+    sh.getRange(r, 1).setNumberFormat('@');
+    const row = [month, channel, gross, refund, fee, payout, clean_(req.note, 200), saved.url, by, new Date()];
+    sh.getRange(r, 1, 1, row.length).setValues([row]);
+    sh.getRange(r, 3, 1, 4).setNumberFormat('[$€]#,##0.00');
+    sh.getRange(r, 10).setNumberFormat('yyyy-mm-dd hh:mm');
+    SpreadsheetApp.flush();
+    return { ok: true, fileId: saved.id };
+  } finally {
+    lock.releaseLock();
+  }
 }
 
 function folderFor_(month) {
@@ -388,13 +470,13 @@ function saveFile_(ss, tz, meta, file) {
   const bytes = Utilities.base64Decode(data);
   const safe = function (s) { return String(s).replace(/[\\\/:*?"<>|#%]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 60); };
   const name = meta.date.replace(/-/g, '') + '_' + safe(meta.kind) + '_' + safe(meta.title) +
-    (meta.amount !== '' && isFinite(Number(meta.amount)) ? '_' + Number(meta.amount).toFixed(2) + 'EUR' : '') + '.' + ext;
+    (meta.amount !== '' && isFinite(Number(meta.amount)) ? '_' + Number(meta.amount).toFixed(2) + (meta.currency || 'EUR') : '') + '.' + ext;
   const f = folderFor_(meta.date.slice(0, 7)).createFile(Utilities.newBlob(bytes, type, name));
   const sh = filesSheet_(ss);
   const values = sh.getDataRange().getValues();
   const r = nextRow_(values, [0]);
   const row = [f.getId(), meta.kind, Utilities.parseDate(meta.date, tz, 'yyyy-MM-dd'), meta.title,
-    meta.amount === '' ? '' : Number(meta.amount), name, type, Math.round(bytes.length / 1024), meta.by || '', new Date(), f.getUrl()];
+    meta.amount === '' || (meta.currency && meta.currency !== 'EUR') ? '' : Number(meta.amount), name, type, Math.round(bytes.length / 1024), meta.by || '', new Date(), f.getUrl()];
   sh.getRange(r, 1, 1, row.length).setValues([row]);
   return { id: f.getId(), url: f.getUrl(), name: name };
 }
