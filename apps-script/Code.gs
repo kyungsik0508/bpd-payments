@@ -11,7 +11,7 @@
 const PASSCODE = '여기에-비밀번호';
 const STAFF_PASSCODE = '여기에-올리기-비밀번호';
 
-const VERSION = 7;
+const VERSION = 8;
 
 const SHEET_NAME = '입금 요청';
 const CASH_NAME = '현금 매출 및 보유';
@@ -549,15 +549,17 @@ function hasAmount_(text, n) {
 
 // 장부의 한 줄이 이 파일(이름 + 원본 글 제목)과 얼마나 맞는지 점수를 매긴다.
 function scoreRow_(text, row) {
-  const t = String(text).toLowerCase();
+  // 맥에서 올린 파일 이름은 한글 자모가 풀려 있어(NFD) 장부 글자와 달라 보인다. 합쳐서 비교한다.
+  text = String(text).normalize('NFC');
+  const t = text.toLowerCase();
   let s = 0;
   if (hasAmount_(t, row.amount)) s += 5;
-  const payee = String(row.payee || '').toLowerCase().trim();
+  const payee = String(row.payee || '').normalize('NFC').toLowerCase().trim();
   if (payee.length >= 2 && payee !== '개인' && new RegExp('(^|[^a-z0-9])' + esc_(payee) + '([^a-z0-9]|$)').test(t)) s += 3;
   VENDOR_HINTS.forEach(function (h) { if (h[0].test(text) && h[1].test(row.payee)) s += 4; });
   const seen = {};
   let words = 0;
-  String(row.item + ' ' + row.detail).toLowerCase().split(/[\s,()\/·_\-\[\]]+/).forEach(function (w) {
+  String(row.item + ' ' + row.detail).normalize('NFC').toLowerCase().split(/[\s,()\/·_\-\[\]]+/).forEach(function (w) {
     if (seen[w] || w.length < 2 || /^\d+$/.test(w)) return;
     seen[w] = 1;
     if (t.indexOf(w) < 0) return;
@@ -618,8 +620,8 @@ function reorgIn_(ss, tz, onlyLink) {
       files.forEach(function (r) {
         const v = values[r];
         if (String(v[C['종류']]) !== '기타') return;
-        const text = v[C['제목']] + ' ' + v[C['원본 제목']];
-        const kind = /재고\s*매입|매입\s*인보이스|매입자료/.test(text) ? '매입 인보이스' : (/sumup|정산금액/i.test(text) ? '매출 정산서' : '');
+        const text = String(v[C['제목']] + ' ' + v[C['원본 제목']] + ' ' + v[C['파일명']]).normalize('NFC');
+        const kind = /매입/.test(text) ? '매입 인보이스' : (/sumup|정산금액/i.test(text) ? '매출 정산서' : '');
         if (kind) { v[C['종류']] = kind; changed++; }
       });
       return;
