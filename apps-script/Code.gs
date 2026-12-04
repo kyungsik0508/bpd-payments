@@ -674,8 +674,11 @@ function filesTranslate_(lang) {
 
 // 편집기에서 한 번 실행하면 이 코드가 쓰는 권한(시트, 드라이브, 번역)을 한꺼번에 승인받는다.
 function authorize() {
+  // 시트, 드라이브(파일 만들기 포함), 번역 권한을 모두 요청한다.
+  try { ScriptApp.requireAllScopes(ScriptApp.AuthMode.FULL); } catch (err) {}
   const name = SpreadsheetApp.getActiveSpreadsheet().getName();
-  DriveApp.getRootFolder().getName();
+  const probe = DriveApp.createFile('bpd-권한-확인.txt', 'ok');
+  probe.setTrashed(true);
   PropertiesService.getScriptProperties().getProperty('ROOT_FOLDER');
   LanguageApp.translate('확인', 'ko', 'en');
   return name;
