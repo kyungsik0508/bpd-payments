@@ -551,7 +551,7 @@ function renderFiles(){
   var fk=$("ff-kind").value,fm=$("ff-month").value,ul=$("files"),em=$("files-empty");
   if(fk===CASH){
     if(cash===null){loadCash();ul.replaceChildren();em.hidden=false;em.textContent="현금 장부를 불러오는 중…";$("btn-zip").hidden=true;$("files-count").textContent="";return}
-    var rows=cash.filter(function(c){return!fm||S(c.date).slice(0,7)===fm}).sort(byDate);
+    var rows=cash.filter(function(c){return!fm||S(c.date).slice(0,7)===fm});/* 시트에 적힌 순서 그대로 */
     shown=[];$("btn-zip").hidden=!rows.length;$("btn-zip").textContent="현금 장부 받기 (CSV)";
     ul.replaceChildren.apply(ul,grouped(rows,function(c){
       return h("li",{class:"file"},
