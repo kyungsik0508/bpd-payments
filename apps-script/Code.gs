@@ -11,7 +11,7 @@
 const PASSCODE = '여기에-비밀번호';
 const STAFF_PASSCODE = '여기에-올리기-비밀번호';
 
-const VERSION = 6;
+const VERSION = 7;
 
 const SHEET_NAME = '입금 요청';
 const CASH_NAME = '현금 매출 및 보유';
@@ -23,7 +23,7 @@ const COLS = {
   feeNote: '늦으면 생기는 일', memo: '메모', sourceUrl: '증빙자료 링크',
   seenAt: '확인 시각', paidAt: '완료 시각', createdAt: '등록일'
 };
-const FILE_COLS = ['파일 ID', '종류', '날짜', '제목', '금액(EUR)', '파일명', '형식', '크기(KB)', '올린 사람', '올린 시각', '링크', '지급 방법', '카테고리', '지급처', '원본 링크', '원본 ID', '제목(EN)', '제목(DE)'];
+const FILE_COLS = ['파일 ID', '종류', '날짜', '제목', '금액(EUR)', '파일명', '형식', '크기(KB)', '올린 사람', '올린 시각', '링크', '지급 방법', '카테고리', '지급처', '원본 링크', '원본 ID', '제목(EN)', '제목(DE)', '원본 제목'];
 const LANG_COL = { en: '제목(EN)', de: '제목(DE)' };
 const TRANSLATE_PER_CALL = 60;
 const INVOICE_NAME = '매입 자료';
@@ -96,6 +96,8 @@ function doPost(e) {
     if (a === 'list') return json_(withRole_(list_(), role));
     if (a === 'set') return json_(withRole_(setStatus_(String(req.id || ''), String(req.status || '')), role));
     if (a === 'files.list') return json_(filesList_());
+    if (a === 'cash.list') return json_(cashList_(String(req.lang || '')));
+    if (a === 'files.reorg') return json_(role === 'staff' ? filesReorg_() : { ok: false, error: 'forbidden' });
     if (a === 'files.translate') return json_(filesTranslate_(String(req.lang || '')));
     if (a === 'file.get') return json_(fileGet_(String(req.id || '')));
     if (a === 'cash.add' || a === 'file.add' || a === 'invoice.add' || a === 'settlement.add') {
@@ -425,7 +427,7 @@ function ledgerRows_(ss, tz) {
     for (let r = 1; r < values.length; r++) {
       const link = flowLink_(values[r][c.link]);
       if (!link) continue;
-      out.push({ year: year, link: link, date: day_(values[r][c.date], tz), detail: String(values[r][c.detail] || values[r][c.item] || ''), amount: Number(values[r][c.amount]),
+      out.push({ key: sh.getName() + '!' + (r + 1), year: year, link: link, date: day_(values[r][c.date], tz), item: String(values[r][c.item] || '').trim(), detail: String(values[r][c.detail] || values[r][c.item] || '').trim(), amount: Number(values[r][c.amount]),
         cat: String(values[r][c.cat] || ''), payee: String(values[r][c.payee] || ''), method: String(values[r][c.method] || '') });
     }
   });
@@ -487,7 +489,7 @@ function importAdd_(req) {
       if (String(idx[r][cSrc] || '') === url) samePost = true;
     }
     const postTitle = clean_(src.postTitle, 120);
-    const meta = { kind: '기타', date: postDate, title: postTitle || name, amount: '', by: clean_(src.by, 30) || '플로우', name: name, source: url, sourceId: id, method: '', category: '', payee: '' };
+    const meta = { kind: '기타', date: postDate, title: postTitle || name, amount: '', by: clean_(src.by, 30) || '플로우', name: name, source: url, sourceId: id, sourceTitle: postTitle, method: '', category: '', payee: '' };
     const rows = ledgerRows_(ss, tz).filter(function (x) { return x.link === url; });
     const store = storeRows_(ss).filter(function (x) { return x.link === url; });
     if (rows.length) {
@@ -513,10 +515,185 @@ function importAdd_(req) {
     const ext = (/\.([A-Za-z0-9]+)$/.exec(name) || ['', ''])[1].toLowerCase();
     const saved = saveFile_(ss, tz, meta, { type: IMPORT_TYPES[ext] || 'application/octet-stream', data: req.file.data }, true);
     SpreadsheetApp.flush();
+    // 같은 글의 파일들을 장부 줄에 하나씩 맞춰 이름과 금액을 다시 적는다.
+    reorgIn_(ss, tz, url);
+    SpreadsheetApp.flush();
     return { ok: true, fileId: saved.id, kind: meta.kind };
   } finally {
     lock.releaseLock();
   }
+}
+
+// ───────── 장부 기준으로 이름 맞추기 ─────────
+
+// 파일 이름만으로는 어느 거래처인지 알 수 없는 정기 청구서들.
+const VENDOR_HINTS = [
+  [/administration and secretary|123\s*factory/i, /123/],
+  [/mandant|hausmann|steuerberat/i, /hausmann/i],
+  [/techniker|krankenkasse|sv-beitrag|beitragsbescheid/i, /^\s*tk\s*$/i],
+  [/finanzamt|lohnsteuer/i, /finanzamt|zamt/i]
+];
+
+function esc_(t) { return String(t).replace(/[.*+?^${}()|[\]\\]/g, '\\$&'); }
+
+function hasAmount_(text, n) {
+  if (!isFinite(n) || n <= 0) return false;
+  const fixed = n.toFixed(2), whole = fixed.split('.')[0], cents = fixed.split('.')[1];
+  const grouped = whole.replace(/\B(?=(\d{3})+(?!\d))/g, '#');
+  const forms = [whole + '.' + cents, whole + ',' + cents, grouped.replace(/#/g, '.') + ',' + cents, grouped.replace(/#/g, ',') + '.' + cents];
+  if (cents.charAt(1) === '0') { forms.push(whole + '.' + cents.charAt(0)); forms.push(whole + ',' + cents.charAt(0)); }
+  // 소수점 없는 금액은 날짜나 번호와 헷갈리므로 통화 표시가 붙어 있을 때만 인정한다.
+  if (cents === '00' && (new RegExp('(^|[^0-9.,])' + whole + '\\s*(유로|eur|€)', 'i').test(text) || new RegExp('€\\s*' + whole + '(?![0-9.,])').test(text))) return true;
+  return forms.some(function (f) { return new RegExp('(^|[^0-9])' + esc_(f) + '(?![0-9])(?![.,][0-9])').test(text); });
+}
+
+// 장부의 한 줄이 이 파일(이름 + 원본 글 제목)과 얼마나 맞는지 점수를 매긴다.
+function scoreRow_(text, row) {
+  const t = String(text).toLowerCase();
+  let s = 0;
+  if (hasAmount_(t, row.amount)) s += 5;
+  const payee = String(row.payee || '').toLowerCase().trim();
+  if (payee.length >= 2 && payee !== '개인' && new RegExp('(^|[^a-z0-9])' + esc_(payee) + '([^a-z0-9]|$)').test(t)) s += 3;
+  VENDOR_HINTS.forEach(function (h) { if (h[0].test(text) && h[1].test(row.payee)) s += 4; });
+  const seen = {};
+  let words = 0;
+  String(row.item + ' ' + row.detail).toLowerCase().split(/[\s,()\/·_\-\[\]]+/).forEach(function (w) {
+    if (seen[w] || w.length < 2 || /^\d+$/.test(w)) return;
+    seen[w] = 1;
+    if (t.indexOf(w) < 0) return;
+    if (w.charAt(0) === '#') s += 4; else if (words < 3) { words++; s += 1; }
+  });
+  if (row.date && t.indexOf(row.date.replace(/-/g, '')) >= 0) s += 1;
+  return s;
+}
+
+function pickRow_(text, rows) {
+  if (rows.length === 1) return rows[0];
+  let best = null, top = 0, second = 0;
+  rows.forEach(function (r) {
+    const sc = scoreRow_(text, r);
+    if (sc > top) { second = top; top = sc; best = r; } else if (sc > second) second = sc;
+  });
+  return top > 0 && top > second ? best : null;
+}
+
+// 장부에 적힌 이름: "지출 항목명 · 상세 내역"
+function label_(row) {
+  const item = String(row.item || ''), detail = String(row.detail || '');
+  return (item && detail && detail.indexOf(item) < 0 ? item + ' · ' + detail : (detail || item)).slice(0, 120);
+}
+
+function reorgIn_(ss, tz, onlyLink) {
+  const sh = filesSheet_(ss);
+  const range = sh.getDataRange();
+  const values = range.getValues();
+  const C = {};
+  FILE_COLS.forEach(function (c, i) { C[c] = i; });
+  for (let r = 0; r < values.length; r++) while (values[r].length < FILE_COLS.length) values[r].push('');
+  const ledger = ledgerRows_(ss, tz), store = storeRows_(ss);
+  const byLink = {};
+  for (let r = 1; r < values.length; r++) {
+    const link = String(values[r][C['원본 링크']] || '');
+    if (!values[r][0] || !link || (onlyLink && link !== onlyLink)) continue;
+    (byLink[link] = byLink[link] || []).push(r);
+  }
+  let changed = 0;
+  const loose = [];
+  const put = function (r, m) {
+    const v = values[r];
+    const before = [v[C['종류']], day_(v[C['날짜']], tz), v[C['제목']], v[C['금액(EUR)']], v[C['지급 방법']], v[C['카테고리']], v[C['지급처']]].join('|');
+    const after = [m.kind, m.date, m.title, m.amount, m.method, m.category, m.payee].join('|');
+    if (before === after) return;
+    if (String(v[C['제목']]) !== m.title) { v[C['제목(EN)']] = ''; v[C['제목(DE)']] = ''; }
+    v[C['종류']] = m.kind; v[C['날짜']] = Utilities.parseDate(m.date, tz, 'yyyy-MM-dd'); v[C['제목']] = m.title; v[C['금액(EUR)']] = m.amount;
+    v[C['지급 방법']] = m.method; v[C['카테고리']] = m.category; v[C['지급처']] = m.payee;
+    changed++;
+  };
+  const kindOf = function (rows) { return rows.every(function (x) { return x.method === '현금'; }) ? '현금 지출' : '지출 증빙'; };
+  Object.keys(byLink).forEach(function (link) {
+    const files = byLink[link];
+    const rows = ledger.filter(function (x) { return x.link === link; });
+    if (!rows.length) {
+      if (store.some(function (x) { return x.link === link; })) return;
+      files.forEach(function (r) {
+        const v = values[r];
+        if (String(v[C['종류']]) !== '기타') return;
+        const text = v[C['제목']] + ' ' + v[C['원본 제목']];
+        const kind = /재고\s*매입|매입\s*인보이스|매입자료/.test(text) ? '매입 인보이스' : (/sumup|정산금액/i.test(text) ? '매출 정산서' : '');
+        if (kind) { v[C['종류']] = kind; changed++; }
+      });
+      return;
+    }
+    const used = {}, rest = [];
+    files.forEach(function (r) {
+      const v = values[r];
+      const row = pickRow_(v[C['파일명']] + ' ' + v[C['원본 제목']], rows);
+      if (!row) { rest.push(r); return; }
+      put(r, { kind: kindOf([row]), date: row.date || day_(v[C['날짜']], tz), title: label_(row), amount: used[row.key] || !isFinite(row.amount) ? '' : Math.round(row.amount * 100) / 100,
+        method: row.method, category: row.cat, payee: row.payee });
+      used[row.key] = 1;
+    });
+    if (!rest.length) return;
+    const open = rows.filter(function (x) { return !used[x.key]; });
+    const base = open.length ? open : rows;
+    const sum = open.reduce(function (a, x) { return a + (isFinite(x.amount) ? x.amount : 0); }, 0);
+    const title = base.length === 1 ? label_(base[0]) : base.map(function (x) { return x.detail || x.item; }).join(' / ').slice(0, 120);
+    rest.forEach(function (r, i) {
+      put(r, { kind: kindOf(base), date: base[0].date || day_(values[r][C['날짜']], tz), title: title, amount: i === 0 && open.length ? Math.round(sum * 100) / 100 : '',
+        method: uniq_(base.map(function (x) { return x.method; })), category: uniq_(base.map(function (x) { return x.cat; })), payee: uniq_(base.map(function (x) { return x.payee; })) });
+      if (base.length > 1) loose.push({ file: String(values[r][C['파일명']]), link: link, title: title });
+    });
+  });
+  if (changed) sh.getRange(1, 1, values.length, FILE_COLS.length).setValues(values);
+  return { changed: changed, loose: loose };
+}
+
+// 자료 탭 전체를 장부 기준으로 다시 맞추고 날짜순으로 정렬한다.
+function filesReorg_() {
+  const lock = LockService.getScriptLock();
+  lock.waitLock(25000);
+  try {
+    const ss = SpreadsheetApp.getActiveSpreadsheet();
+    const tz = ss.getSpreadsheetTimeZone() || 'Europe/Berlin';
+    const res = reorgIn_(ss, tz, '');
+    SpreadsheetApp.flush();
+    const sh = filesSheet_(ss);
+    const last = sh.getLastRow();
+    if (last > 2) sh.getRange(2, 1, last - 1, FILE_COLS.length).sort([{ column: 3, ascending: true }, { column: 4, ascending: true }]);
+    return { ok: true, changed: res.changed, loose: res.loose.slice(0, 60) };
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+// 현금 장부: "현금 매출 및 보유" 탭을 날짜, 내용, 금액, 잔액으로 돌려준다. lang이 en/de면 내용을 옮겨 함께 준다.
+function cashList_(lang) {
+  const ss = SpreadsheetApp.getActiveSpreadsheet();
+  const tz = ss.getSpreadsheetTimeZone() || 'Europe/Berlin';
+  const sh = ss.getSheetByName(CASH_NAME);
+  const rows = [];
+  let balance = 0, remaining = 0;
+  if (sh && sh.getLastRow() > 1) {
+    const values = sh.getRange(2, 1, sh.getLastRow() - 1, 3).getValues();
+    values.forEach(function (v) {
+      const text = String(v[1] || '').replace(/\s+/g, ' ').trim();
+      if (!text || v[2] === '' || !isFinite(Number(v[2]))) return;
+      const amount = Math.round(Number(v[2]) * 100) / 100;
+      balance = Math.round((balance + amount) * 100) / 100;
+      rows.push({ date: day_(v[0], tz), text: text, amount: amount, balance: balance, kind: amount < 0 ? '현금 지출' : '현금 매출' });
+    });
+    if (lang === 'en' || lang === 'de') {
+      const cache = CacheService.getScriptCache();
+      let budget = TRANSLATE_PER_CALL;
+      rows.forEach(function (x) {
+        const key = 'tr:' + lang + ':' + Utilities.base64Encode(Utilities.computeDigest(Utilities.DigestAlgorithm.MD5, x.text, Utilities.Charset.UTF_8));
+        let t = cache.get(key);
+        if (!t && budget > 0) { budget--; t = LanguageApp.translate(x.text, 'ko', lang); cache.put(key, t, 21600); }
+        if (t) x.textT = t; else remaining++;
+      });
+    }
+  }
+  return { ok: true, rows: rows, balance: balance, remaining: remaining };
 }
 
 function money_(v) {
@@ -614,7 +791,7 @@ function saveFile_(ss, tz, meta, file, keepName) {
   const r = nextRow_(values, [0]);
   const row = [f.getId(), meta.kind, Utilities.parseDate(meta.date, tz, 'yyyy-MM-dd'), meta.title,
     meta.amount === '' || (meta.currency && meta.currency !== 'EUR') ? '' : Number(meta.amount), name, type, Math.round(bytes.length / 1024), meta.by || '', new Date(), f.getUrl(),
-    meta.method || '', meta.category || '', meta.payee || '', meta.source || '', meta.sourceId || ''];
+    meta.method || '', meta.category || '', meta.payee || '', meta.source || '', meta.sourceId || '', '', '', meta.sourceTitle || ''];
   sh.getRange(r, 1, 1, row.length).setValues([row]);
   return { id: f.getId(), url: f.getUrl(), name: name };
 }

@@ -107,6 +107,7 @@ button,input,select,textarea{font:inherit;color:inherit}
 .files:empty{display:none}
 .file{display:grid;grid-template-columns:minmax(0,1fr) auto auto;gap:6px 18px;align-items:center;padding:16px 22px;border-top:1px solid var(--soft)}
 .file:first-child{border-top:0}
+.mhead{display:flex;justify-content:space-between;gap:12px;padding:12px 22px;background:var(--soft);font-size:13px;font-weight:600;color:var(--muted);border-top:1px solid var(--soft)}
 .f-meta{display:flex;flex-wrap:wrap;gap:6px 10px;align-items:center;font-size:13px;color:var(--muted)}
 .f-ttl{font-weight:600;overflow-wrap:anywhere}
 .f-sub{font-size:13px;color:var(--muted);overflow-wrap:anywhere}
@@ -247,7 +248,7 @@ button,input,select,textarea{font:inherit;color:inherit}
     <header class="top">
       <div>
         <h1>자료실</h1>
-        <p class="muted" id="files-sub">올린 영수증과 파일을 언제든 내려받을 수 있어요.</p>
+        <p class="muted" id="files-sub">장부(구글 시트)에 적힌 이름과 날짜 순서로 정리돼 있어요. 언제든 내려받을 수 있어요.</p>
       </div>
       <div class="top-r"><button class="btn" type="button" id="btn-files-refresh">새로고침</button></div>
     </header>
@@ -295,7 +296,7 @@ function isHttps(v){return typeof v==="string"&&/^https:\/\/[^\s]+$/.test(v)}
 function ls(k,v){try{if(v===undefined)return localStorage.getItem(k)||"";if(v===null)localStorage.removeItem(k);else localStorage.setItem(k,v)}catch(e){}return""}
 
 var pass=ls("bpd-pass"),items=[],today="",loaded=false,busy=false,showAllPaid=false,timer=0;
-var canUpload=false,categories=[],view="pay",files=null,filesBusy=false,upBusy=false,shown=[],zipBusy=false;
+var canUpload=false,categories=[],view="pay",files=null,filesBusy=false,upBusy=false,shown=[],zipBusy=false,cash=null,cashBusy=false,CASH="__cash";
 
 function chip(due){var n=dayNum(due),t=dayNum(today);if(n==null||t==null)return{t:"기한 없음",c:"none"};var k=n-t;
   if(k<0)return{t:"연체 "+(-k)+"일",c:"late"};if(k===0)return{t:"오늘 마감",c:"late"};
@@ -528,26 +529,66 @@ function loadFiles(){
     files=[];renderFiles();$("files-empty").textContent=errText(res&&res.error);
   }).catch(function(){filesBusy=false;files=[];renderFiles();$("files-empty").textContent="목록을 불러오지 못했어요. 새로고침을 눌러 주세요."});
 }
-function setOptions(sel,first,vals){var cur=sel.value;sel.replaceChildren(h("option",{value:"",text:first}));vals.forEach(function(v){sel.append(h("option",{value:v,text:v}))});if(vals.indexOf(cur)>=0)sel.value=cur}
+function kindKo(k){return k==="현금 지출"?"현금 사용내역":S(k)}
+function setOptions(sel,first,vals,label){var cur=sel.value;sel.replaceChildren(h("option",{value:"",text:first}));vals.forEach(function(v){sel.append(h("option",{value:v,text:label?label(v):v}))});if(vals.indexOf(cur)>=0)sel.value=cur}
+function byDate(a,b){return S(a.date)<S(b.date)?-1:S(a.date)>S(b.date)?1:S(a.title||a.text)<S(b.title||b.text)?-1:1}
+function monthHead(m,items){var sum=0,any=false;items.forEach(function(x){if(x.amount!=null){sum+=Number(x.amount);any=true}});
+  var p=/^(\d{4})-(\d{2})$/.exec(m);return h("li",{class:"mhead"},h("span",{text:p?p[1]+"년 "+Number(p[2])+"월 · "+items.length+"건":"날짜 없음 · "+items.length+"건"}),h("span",{text:any?money(sum,"EUR"):""}))}
+function grouped(list,row){var out=[],cur=null,bucket=[];
+  var flush=function(){if(bucket.length){out.push(monthHead(cur,bucket));bucket.forEach(function(x){out.push(row(x))})}};
+  list.forEach(function(x){var m=S(x.date).slice(0,7);if(m!==cur){flush();cur=m;bucket=[]}bucket.push(x)});flush();return out}
+function loadCash(){
+  if(cashBusy)return;cashBusy=true;
+  call({action:"cash.list"}).then(function(res){cashBusy=false;cash=res&&res.ok&&Array.isArray(res.rows)?res.rows:[];renderFiles()})
+  .catch(function(){cashBusy=false;cash=[];renderFiles();toast("현금 장부를 불러오지 못했어요.")});
+}
 function renderFiles(){
   var all=files||[],kinds=[],months=[];
   all.forEach(function(f){if(f.kind&&kinds.indexOf(f.kind)<0)kinds.push(f.kind);var m=S(f.date).slice(0,7);if(m&&months.indexOf(m)<0)months.push(m)});
-  months.sort().reverse();setOptions($("ff-kind"),"모든 종류",kinds);setOptions($("ff-month"),"모든 달",months);
-  var fk=$("ff-kind").value,fm=$("ff-month").value;
-  var list=all.filter(function(f){return(!fk||f.kind===fk)&&(!fm||S(f.date).slice(0,7)===fm)});
+  (cash||[]).forEach(function(c){var m=S(c.date).slice(0,7);if(m&&months.indexOf(m)<0)months.push(m)});
+  kinds.sort();kinds.push(CASH);
+  months.sort();setOptions($("ff-kind"),"모든 종류",kinds,function(v){return v===CASH?"현금 장부 (현금 매출·사용 기록)":kindKo(v)});setOptions($("ff-month"),"모든 달",months);
+  var fk=$("ff-kind").value,fm=$("ff-month").value,ul=$("files"),em=$("files-empty");
+  if(fk===CASH){
+    if(cash===null){loadCash();ul.replaceChildren();em.hidden=false;em.textContent="현금 장부를 불러오는 중…";$("btn-zip").hidden=true;$("files-count").textContent="";return}
+    var rows=cash.filter(function(c){return!fm||S(c.date).slice(0,7)===fm}).sort(byDate);
+    shown=[];$("btn-zip").hidden=!rows.length;$("btn-zip").textContent="현금 장부 받기 (CSV)";
+    ul.replaceChildren.apply(ul,grouped(rows,function(c){
+      return h("li",{class:"file"},
+        h("div",null,
+          h("div",{class:"f-meta"},h("span",{text:S(c.date).replace(/-/g,".")}),h("span",{class:"chip",text:kindKo(c.kind)})),
+          h("div",{class:"f-ttl",text:S(c.text)}),
+          h("div",{class:"f-sub",text:"이 기록 뒤 현금 보유 "+money(c.balance,"EUR")})),
+        h("div",{class:"f-amt",text:(c.amount>0?"+":"")+money(c.amount,"EUR")}),h("span"))}));
+    $("files-count").textContent=rows.length+"건"+(cash.length?" · 지금 현금 보유 "+money(cash[cash.length-1].balance,"EUR"):"");
+    em.hidden=rows.length>0;if(!rows.length)em.textContent="현금 기록이 없어요.";
+    return}
+  var list=all.filter(function(f){return(!fk||f.kind===fk)&&(!fm||S(f.date).slice(0,7)===fm)}).sort(byDate);
   shown=list;$("btn-zip").hidden=!list.length;$("btn-zip").textContent="묶어서 받기 ("+list.length+"개)";
-  var ul=$("files");ul.replaceChildren.apply(ul,list.map(function(f){
+  ul.replaceChildren.apply(ul,grouped(list,function(f){
     var btn=h("button",{class:"btn",type:"button",text:"내려받기"});
     btn.addEventListener("click",function(){download(f,btn)});
     return h("li",{class:"file"},
       h("div",null,
-        h("div",{class:"f-meta"},h("span",{text:S(f.date).replace(/-/g,".")}),h("span",{class:"chip",text:S(f.kind)})),
+        h("div",{class:"f-meta"},h("span",{text:S(f.date).replace(/-/g,".")}),h("span",{class:"chip",text:kindKo(f.kind)})),
         h("div",{class:"f-ttl",text:S(f.title)||S(f.name)}),
         h("div",{class:"f-sub",text:[S(f.method),S(f.payee),S(f.name),f.sizeKb?(f.sizeKb>=1024?(f.sizeKb/1024).toFixed(1)+"MB":Math.round(f.sizeKb)+"KB"):"",S(f.by)].filter(Boolean).join(" · ")})),
       h("div",{class:"f-amt",text:f.amount!=null?money(f.amount,"EUR"):""}),btn)}));
   $("files-count").textContent=all.length?list.length+"개":"";
-  var em=$("files-empty");em.hidden=list.length>0;
+  em.hidden=list.length>0;
   if(!list.length)em.textContent=all.length?"조건에 맞는 자료가 없어요.":"아직 올라온 자료가 없어요."+(canUpload?" 올리기에서 첫 자료를 올려 보세요.":"");
+}
+/* 내려받는 파일 이름: 날짜_지급처_장부 이름_금액. 장부(구글 시트)에 적힌 대로 붙인다. */
+function niceName(f,lang){
+  var raw=S(f.name),dot=raw.lastIndexOf("."),ext=dot>0?raw.slice(dot).toLowerCase():"";
+  var title=(lang==="en"?f.titleEn:lang==="de"?f.titleDe:"")||f.title;
+  if(!f.date||!title)return raw||"file";
+  var clean=function(x,n){return S(x).replace(/[\\\/:*?"<>|#%\u0000-\u001f]+/g," ").replace(/\s+/g," ").trim().slice(0,n)};
+  var payee=clean(f.payee,30),parts=[f.date];
+  if(payee&&payee.indexOf(",")<0&&clean(title,80).toLowerCase().indexOf(payee.toLowerCase())<0)parts.push(payee);
+  parts.push(clean(title,80));
+  if(f.amount!=null)parts.push(Number(f.amount).toFixed(2)+"EUR");
+  return parts.join("_")+ext;
 }
 function bytes(b64){var bin=atob(S(b64)),n=bin.length,u8=new Uint8Array(n);for(var i=0;i<n;i++)u8[i]=bin.charCodeAt(i);return u8}
 function saveBlob(blob,name){var url=URL.createObjectURL(blob),a=h("a",{href:url,download:name});document.body.append(a);a.click();a.remove();setTimeout(function(){URL.revokeObjectURL(url)},60000)}
@@ -556,26 +597,46 @@ function download(f,btn){
   call({action:"file.get",id:f.id}).then(function(res){
     btn.disabled=false;btn.textContent="내려받기";
     if(!res||!res.ok){toast(res&&res.error==="not_found"?"파일을 찾지 못했어요.":errText(res&&res.error));return}
-    saveBlob(new Blob([bytes(res.data)],{type:S(res.type)||"application/octet-stream"}),S(res.name)||S(f.name)||"file");
+    saveBlob(new Blob([bytes(res.data)],{type:S(res.type)||"application/octet-stream"}),niceName(f,"ko"));
   }).catch(function(){btn.disabled=false;btn.textContent="내려받기";toast("내려받지 못했어요. 다시 눌러 주세요.")});
 }
 /* 지금 보이는 자료를 목록(CSV)과 함께 ZIP 하나로 */
 function zipLib(){if(window.JSZip)return Promise.resolve();
   return new Promise(function(res,rej){var s=document.createElement("script");s.src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js";s.onload=function(){res()};s.onerror=function(){rej(new Error("lib"))};document.head.append(s)})}
 var L10N={
-  ko:{sep:",",zip:"BPD_자료_",all:"전체",list:"목록.csv",head:["날짜","종류","제목","금액(EUR)","지급 방법","카테고리","지급처","파일명","올린 사람","원본 링크"],map:{}},
-  en:{sep:",",zip:"BPD_documents_",all:"all",list:"list.csv",head:["Date","Type","Description (machine translated)","Description (Korean original)","Amount (EUR)","Payment method","Category","Payee","File name","Uploaded by","Source link"],
+  ko:{sep:",",zip:"BPD_자료_",all:"전체",list:"목록.csv",head:["날짜","종류","제목","금액(EUR)","지급 방법","카테고리","지급처","파일명","원래 파일명","올린 사람","원본 링크"],map:{"현금 지출":"현금 사용내역"},
+    cash:"현금장부.csv",cashZip:"BPD_현금장부_",cashHead:["날짜","구분","내용","들어온 돈(EUR)","나간 돈(EUR)","현금 보유(EUR)"]},
+  en:{sep:",",zip:"BPD_documents_",all:"all",list:"list.csv",head:["Date","Type","Description (machine translated)","Description (Korean original)","Amount (EUR)","Payment method","Category","Payee","File name","Original file name","Uploaded by","Source link"],
+    cash:"cash_ledger.csv",cashZip:"BPD_cash_ledger_",cashHead:["Date","Type","Description (machine translated)","Description (Korean original)","Cash in (EUR)","Cash out (EUR)","Cash balance (EUR)"],
     map:{"지출 증빙":"Expense receipt","현금 지출":"Cash expense","현금 매출":"Cash sale","매입 인보이스":"Purchase invoice","매출 정산서":"Sales settlement","기타":"Other","입금":"Bank transfer","자동이체":"Direct debit","카드":"Card","현금":"Cash","페이팔":"PayPal","비품":"Supplies and equipment","매입":"Goods purchased","통신비":"Telecommunications","임대료":"Rent","택배":"Shipping","세금":"Taxes","보험료":"Insurance","인건비":"Personnel","플로우":"Flow"}},
-  de:{sep:";",zip:"BPD_Belege_",all:"alle",list:"Belegliste.csv",head:["Datum","Art","Beschreibung (maschinell übersetzt)","Beschreibung (Original, Koreanisch)","Betrag (EUR)","Zahlungsart","Kategorie","Empfänger","Dateiname","Hochgeladen von","Quelle"],
+  de:{sep:";",zip:"BPD_Belege_",all:"alle",list:"Belegliste.csv",head:["Datum","Art","Beschreibung (maschinell übersetzt)","Beschreibung (Original, Koreanisch)","Betrag (EUR)","Zahlungsart","Kategorie","Empfänger","Dateiname","Ursprünglicher Dateiname","Hochgeladen von","Quelle"],
+    cash:"Kassenbuch.csv",cashZip:"BPD_Kassenbuch_",cashHead:["Datum","Art","Beschreibung (maschinell übersetzt)","Beschreibung (Original, Koreanisch)","Einnahme (EUR)","Ausgabe (EUR)","Kassenbestand (EUR)"],
     map:{"지출 증빙":"Ausgabenbeleg","현금 지출":"Barausgabe","현금 매출":"Bareinnahme","매입 인보이스":"Eingangsrechnung","매출 정산서":"Umsatzabrechnung","기타":"Sonstiges","입금":"Überweisung","자동이체":"Lastschrift","카드":"Karte","현금":"Bar","페이팔":"PayPal","비품":"Büro- und Geschäftsausstattung","매입":"Wareneinkauf","통신비":"Telekommunikation","임대료":"Miete","택배":"Versand","세금":"Steuern","보험료":"Versicherung","인건비":"Personal","플로우":"Flow"}}
 };
 function tr(lang,v){var m=L10N[lang].map;return S(v).split(", ").map(function(x){return m[x]||x}).join(", ")}
-function csvCell(v){v=S(v);if(/^[=+\-@]/.test(v))v="'"+v;return'"'+v.replace(/"/g,'""')+'"'}
+function csvCell(v){v=S(v);if(/^[=+\-@]/.test(v)&&!/^-?\d+([.,]\d+)?$/.test(v))v="'"+v;return'"'+v.replace(/"/g,'""')+'"'}
 function csvRow(lang,f,name){
   var amt=f.amount!=null?Number(f.amount).toFixed(2):"";
-  if(lang==="ko")return[f.date,f.kind,f.title,amt,f.method,f.category,f.payee,name,f.by,f.source];
+  if(lang==="ko")return[f.date,tr(lang,f.kind),f.title,amt,f.method,f.category,f.payee,name,f.name,f.by,f.source];
   var date=f.date;if(lang==="de"){var m=/^(\d{4})-(\d{2})-(\d{2})$/.exec(S(f.date));if(m)date=m[3]+"."+m[2]+"."+m[1];amt=amt.replace(".",",")}
-  return[date,tr(lang,f.kind),(lang==="en"?f.titleEn:f.titleDe)||f.title,f.title,amt,tr(lang,f.method),tr(lang,f.category),f.payee,name,tr(lang,f.by),f.source];
+  return[date,tr(lang,f.kind),(lang==="en"?f.titleEn:f.titleDe)||f.title,f.title,amt,tr(lang,f.method),tr(lang,f.category),f.payee,name,f.name,tr(lang,f.by),f.source];
+}
+/* 현금 장부 CSV. 영어·독일어면 내용을 서버에서 옮겨 온다 (원문도 함께 넣는다). */
+function cashCsv(lang,fm,note){
+  var T=L10N[lang]||L10N.ko;
+  var round=function(n){if(note)note();return call(lang==="ko"?{action:"cash.list"}:{action:"cash.list",lang:lang}).then(function(res){
+    if(!res||!res.ok)throw new Error("cash");
+    if(res.remaining>0&&n<20)return round(n+1);return res.rows||[]})};
+  return round(0).then(function(rows){
+    var num=function(v){v=Number(v).toFixed(2);return lang==="de"?v.replace(".",","):v};
+    var out=[T.cashHead.map(csvCell).join(T.sep)];
+    rows.filter(function(c){return!fm||S(c.date).slice(0,7)===fm}).forEach(function(c){
+      var date=c.date,m=/^(\d{4})-(\d{2})-(\d{2})$/.exec(S(c.date));if(lang==="de"&&m)date=m[3]+"."+m[2]+"."+m[1];
+      var cells=[date,tr(lang,c.kind)];
+      if(lang==="ko")cells.push(c.text);else{cells.push(c.textT||c.text);cells.push(c.text)}
+      cells.push(c.amount>0?num(c.amount):"",c.amount<0?num(-c.amount):"",num(c.balance));
+      out.push(cells.map(csvCell).join(T.sep))});
+    return{text:"﻿"+out.join("\r\n"),count:out.length-1}});
 }
 /* 영어·독일어 목록이 필요하면 아직 번역되지 않은 제목을 서버에서 번역해 둔다 */
 function ensureTitles(lang,btn){
@@ -592,6 +653,12 @@ function ensureTitles(lang,btn){
 }
 function zipShown(){
   if(zipBusy)return;
+  if($("ff-kind").value===CASH){
+    var cb=$("btn-zip"),cl=cb.textContent,cm=$("ff-month").value,lg=$("ff-lang").value,CT=L10N[lg]||L10N.ko;
+    zipBusy=true;cb.disabled=true;cb.textContent="준비 중…";
+    cashCsv(lg,cm).then(function(r){saveBlob(new Blob([r.text],{type:"text/csv;charset=utf-8"}),CT.cashZip+(cm||CT.all)+".csv");toast("현금 장부를 내려받았어요.")})
+    .catch(function(){toast("현금 장부를 받지 못했어요. 다시 해 주세요.")}).then(function(){zipBusy=false;cb.disabled=false;cb.textContent=cl});
+    return}
   if(!shown.length)return;
   if(shown.length>150){toast("한 번에 150개까지 묶을 수 있어요. 월이나 종류로 좁혀 주세요.");return}
   var btn=$("btn-zip"),label=btn.textContent,fk=$("ff-kind").value,fm=$("ff-month").value,lang=$("ff-lang").value,T=L10N[lang]||L10N.ko;
@@ -602,12 +669,15 @@ function zipShown(){
       btn.textContent=(i+1)+"/"+list.length+" 받는 중…";
       return call({action:"file.get",id:f.id}).then(function(res){
         if(!res||!res.ok){missed++;return}
-        var name=S(res.name)||S(f.name)||("file-"+(i+1));if(used[name]){var dot=name.lastIndexOf(".");name=(dot>0?name.slice(0,dot):name)+" ("+(i+1)+")"+(dot>0?name.slice(dot):"")}used[name]=1;
+        var name=(S(f.date).slice(0,7)||"etc")+"/"+niceName(f,lang);if(used[name]){var dot=name.lastIndexOf(".");name=(dot>0?name.slice(0,dot):name)+" ("+(i+1)+")"+(dot>0?name.slice(dot):"")}used[name]=1;
         zip.file(name,bytes(res.data));
         rows.push(csvRow(lang,f,name).map(csvCell).join(T.sep));
       })})},Promise.resolve())
   }).then(function(){
     zip.file(T.list,"﻿"+rows.join("\r\n"));
+    if(fk&&fk!=="현금 지출")return;
+    return cashCsv(lang,fm,function(){btn.textContent="현금 장부 넣는 중…"}).then(function(r){if(r.count)zip.file(T.cash,r.text)}).catch(function(){});
+  }).then(function(){
     return zip.generateAsync({type:"blob"});
   }).then(function(blob){
     saveBlob(blob,T.zip+(fm||T.all)+(fk?"_"+tr(lang,fk):"")+".zip");
