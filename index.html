@@ -255,7 +255,11 @@ button,input,select,textarea{font:inherit;color:inherit}
       <select id="ff-kind" aria-label="종류"></select>
       <select id="ff-month" aria-label="월"></select>
       <span class="muted" id="files-count" style="font-size:13px"></span>
-      <button class="btn" type="button" id="btn-zip" style="margin-left:auto" hidden>묶어서 받기</button>
+      <span style="margin-left:auto;display:flex;gap:10px;align-items:center;flex-wrap:wrap">
+        <label for="ff-lang" class="muted" style="font-size:13px">목록 언어</label>
+        <select id="ff-lang"><option value="ko">한국어</option><option value="en">English</option><option value="de">Deutsch</option></select>
+        <button class="btn" type="button" id="btn-zip" hidden>묶어서 받기</button>
+      </span>
     </div>
     <ul class="files" id="files"></ul>
     <div class="empty" id="files-empty">목록을 불러오는 중…</div>
@@ -558,32 +562,61 @@ function download(f,btn){
 /* 지금 보이는 자료를 목록(CSV)과 함께 ZIP 하나로 */
 function zipLib(){if(window.JSZip)return Promise.resolve();
   return new Promise(function(res,rej){var s=document.createElement("script");s.src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js";s.onload=function(){res()};s.onerror=function(){rej(new Error("lib"))};document.head.append(s)})}
+var L10N={
+  ko:{sep:",",zip:"BPD_자료_",all:"전체",list:"목록.csv",head:["날짜","종류","제목","금액(EUR)","지급 방법","카테고리","지급처","파일명","올린 사람","원본 링크"],map:{}},
+  en:{sep:",",zip:"BPD_documents_",all:"all",list:"list.csv",head:["Date","Type","Description (machine translated)","Description (Korean original)","Amount (EUR)","Payment method","Category","Payee","File name","Uploaded by","Source link"],
+    map:{"지출 증빙":"Expense receipt","현금 지출":"Cash expense","현금 매출":"Cash sale","매입 인보이스":"Purchase invoice","매출 정산서":"Sales settlement","기타":"Other","입금":"Bank transfer","자동이체":"Direct debit","카드":"Card","현금":"Cash","페이팔":"PayPal","비품":"Supplies and equipment","매입":"Goods purchased","통신비":"Telecommunications","임대료":"Rent","택배":"Shipping","세금":"Taxes","보험료":"Insurance","인건비":"Personnel","플로우":"Flow"}},
+  de:{sep:";",zip:"BPD_Belege_",all:"alle",list:"Belegliste.csv",head:["Datum","Art","Beschreibung (maschinell übersetzt)","Beschreibung (Original, Koreanisch)","Betrag (EUR)","Zahlungsart","Kategorie","Empfänger","Dateiname","Hochgeladen von","Quelle"],
+    map:{"지출 증빙":"Ausgabenbeleg","현금 지출":"Barausgabe","현금 매출":"Bareinnahme","매입 인보이스":"Eingangsrechnung","매출 정산서":"Umsatzabrechnung","기타":"Sonstiges","입금":"Überweisung","자동이체":"Lastschrift","카드":"Karte","현금":"Bar","페이팔":"PayPal","비품":"Büro- und Geschäftsausstattung","매입":"Wareneinkauf","통신비":"Telekommunikation","임대료":"Miete","택배":"Versand","세금":"Steuern","보험료":"Versicherung","인건비":"Personal","플로우":"Flow"}}
+};
+function tr(lang,v){var m=L10N[lang].map;return S(v).split(", ").map(function(x){return m[x]||x}).join(", ")}
 function csvCell(v){v=S(v);if(/^[=+\-@]/.test(v))v="'"+v;return'"'+v.replace(/"/g,'""')+'"'}
+function csvRow(lang,f,name){
+  var amt=f.amount!=null?Number(f.amount).toFixed(2):"";
+  if(lang==="ko")return[f.date,f.kind,f.title,amt,f.method,f.category,f.payee,name,f.by,f.source];
+  var date=f.date;if(lang==="de"){var m=/^(\d{4})-(\d{2})-(\d{2})$/.exec(S(f.date));if(m)date=m[3]+"."+m[2]+"."+m[1];amt=amt.replace(".",",")}
+  return[date,tr(lang,f.kind),(lang==="en"?f.titleEn:f.titleDe)||f.title,f.title,amt,tr(lang,f.method),tr(lang,f.category),f.payee,name,tr(lang,f.by),f.source];
+}
+/* 영어·독일어 목록이 필요하면 아직 번역되지 않은 제목을 서버에서 번역해 둔다 */
+function ensureTitles(lang,btn){
+  if(lang==="ko")return Promise.resolve();
+  var key=lang==="en"?"titleEn":"titleDe";
+  if(!(files||[]).some(function(f){return f.title&&!f[key]}))return Promise.resolve();
+  var round=function(n){btn.textContent="제목 번역 중…";
+    return call({action:"files.translate",lang:lang}).then(function(res){
+      if(!res||!res.ok)throw new Error("translate");
+      if(res.remaining>0&&n<40)return round(n+1)})};
+  return round(0).then(function(){return call({action:"files.list"})}).then(function(res){
+    if(res&&res.ok&&Array.isArray(res.files)){var byId={};res.files.forEach(function(f){byId[f.id]=f});
+      files=res.files;shown=shown.map(function(f){return byId[f.id]||f})}});
+}
 function zipShown(){
-  if(zipBusy)return;var list=shown.slice();
-  if(!list.length)return;
-  if(list.length>150){toast("한 번에 150개까지 묶을 수 있어요. 월이나 종류로 좁혀 주세요.");return}
-  var btn=$("btn-zip"),label=btn.textContent,fk=$("ff-kind").value,fm=$("ff-month").value;
+  if(zipBusy)return;
+  if(!shown.length)return;
+  if(shown.length>150){toast("한 번에 150개까지 묶을 수 있어요. 월이나 종류로 좁혀 주세요.");return}
+  var btn=$("btn-zip"),label=btn.textContent,fk=$("ff-kind").value,fm=$("ff-month").value,lang=$("ff-lang").value,T=L10N[lang]||L10N.ko;
   zipBusy=true;btn.disabled=true;btn.textContent="준비 중…";
-  var zip,used={},missed=0,rows=[["날짜","종류","제목","금액(EUR)","지급 방법","카테고리","지급처","파일명","올린 사람","원본 링크"].map(csvCell).join(",")];
-  zipLib().then(function(){zip=new window.JSZip();
+  var zip,used={},missed=0,rows=[T.head.map(csvCell).join(T.sep)],list=[];
+  ensureTitles(lang,btn).catch(function(){toast("제목 번역은 건너뛰고 원문으로 넣었어요.")}).then(zipLib).then(function(){zip=new window.JSZip();list=shown.slice();
     return list.reduce(function(chain,f,i){return chain.then(function(){
       btn.textContent=(i+1)+"/"+list.length+" 받는 중…";
       return call({action:"file.get",id:f.id}).then(function(res){
         if(!res||!res.ok){missed++;return}
         var name=S(res.name)||S(f.name)||("file-"+(i+1));if(used[name]){var dot=name.lastIndexOf(".");name=(dot>0?name.slice(0,dot):name)+" ("+(i+1)+")"+(dot>0?name.slice(dot):"")}used[name]=1;
         zip.file(name,bytes(res.data));
-        rows.push([f.date,f.kind,f.title,f.amount!=null?Number(f.amount).toFixed(2):"",f.method,f.category,f.payee,name,f.by,f.source].map(csvCell).join(","));
+        rows.push(csvRow(lang,f,name).map(csvCell).join(T.sep));
       })})},Promise.resolve())
   }).then(function(){
-    zip.file("목록.csv","\ufeff"+rows.join("\r\n"));
+    zip.file(T.list,"﻿"+rows.join("\r\n"));
     return zip.generateAsync({type:"blob"});
   }).then(function(blob){
-    saveBlob(blob,"BPD_자료_"+(fm||"전체")+(fk?"_"+fk:"")+".zip");
+    saveBlob(blob,T.zip+(fm||T.all)+(fk?"_"+tr(lang,fk):"")+".zip");
     toast(missed?missed+"개는 받지 못했어요. 나머지를 묶었어요.":"묶어서 내려받았어요.");
   }).catch(function(e){toast(e&&e.message==="lib"?"묶음 기능을 불러오지 못했어요. 연결을 확인해 주세요.":"묶는 중에 문제가 생겼어요. 다시 해 주세요.")})
   .then(function(){zipBusy=false;btn.disabled=false;btn.textContent=label});
 }
+$("ff-lang").value=ls("bpd-lang")||"ko";
+$("ff-lang").addEventListener("change",function(){ls("bpd-lang",$("ff-lang").value)});
 $("btn-zip").addEventListener("click",zipShown);
 $("ff-kind").addEventListener("change",renderFiles);$("ff-month").addEventListener("change",renderFiles);
 $("btn-files-refresh").addEventListener("click",loadFiles);

@@ -11,7 +11,7 @@
 const PASSCODE = '여기에-비밀번호';
 const STAFF_PASSCODE = '여기에-올리기-비밀번호';
 
-const VERSION = 5;
+const VERSION = 6;
 
 const SHEET_NAME = '입금 요청';
 const CASH_NAME = '현금 매출 및 보유';
@@ -23,7 +23,9 @@ const COLS = {
   feeNote: '늦으면 생기는 일', memo: '메모', sourceUrl: '증빙자료 링크',
   seenAt: '확인 시각', paidAt: '완료 시각', createdAt: '등록일'
 };
-const FILE_COLS = ['파일 ID', '종류', '날짜', '제목', '금액(EUR)', '파일명', '형식', '크기(KB)', '올린 사람', '올린 시각', '링크', '지급 방법', '카테고리', '지급처', '원본 링크', '원본 ID'];
+const FILE_COLS = ['파일 ID', '종류', '날짜', '제목', '금액(EUR)', '파일명', '형식', '크기(KB)', '올린 사람', '올린 시각', '링크', '지급 방법', '카테고리', '지급처', '원본 링크', '원본 ID', '제목(EN)', '제목(DE)'];
+const LANG_COL = { en: '제목(EN)', de: '제목(DE)' };
+const TRANSLATE_PER_CALL = 60;
 const INVOICE_NAME = '매입 자료';
 const INVOICE_COLS = ['인보이스 일자', '인보이스 번호', '공급처', '내용', '금액', '통화', '입고일', '비고', '증빙 파일', '올린 사람', '등록 시각'];
 const SETTLE_NAME = '월별 매출 정산서';
@@ -94,6 +96,7 @@ function doPost(e) {
     if (a === 'list') return json_(withRole_(list_(), role));
     if (a === 'set') return json_(withRole_(setStatus_(String(req.id || ''), String(req.status || '')), role));
     if (a === 'files.list') return json_(filesList_());
+    if (a === 'files.translate') return json_(filesTranslate_(String(req.lang || '')));
     if (a === 'file.get') return json_(fileGet_(String(req.id || '')));
     if (a === 'cash.add' || a === 'file.add' || a === 'invoice.add' || a === 'settlement.add') {
       if (role !== 'staff') return json_({ ok: false, error: 'forbidden' });
@@ -632,12 +635,50 @@ function filesList_() {
         id: id, kind: String(v[1] || ''), date: day_(v[2], tz), title: String(v[3] || ''),
         amount: amount !== null && isFinite(amount) ? amount : null, name: String(v[5] || ''), type: String(v[6] || ''),
         sizeKb: Number(v[7]) || 0, by: String(v[8] || ''), at: stamp_(v[9], tz),
-        method: String(v[11] || ''), category: String(v[12] || ''), payee: String(v[13] || ''), source: flowLink_(v[14])
+        method: String(v[11] || ''), category: String(v[12] || ''), payee: String(v[13] || ''), source: flowLink_(v[14]),
+        titleEn: String(v[16] || ''), titleDe: String(v[17] || '')
       });
     }
   }
   files.sort(function (a, b) { return a.date < b.date ? 1 : a.date > b.date ? -1 : (a.at < b.at ? 1 : -1); });
   return { ok: true, files: files.slice(0, 2000) };
+}
+
+// 제목을 영어나 독일어로 옮겨 자료 탭에 적어 둔다 (구글 번역, 한 번에 60건). 남은 건수를 돌려준다.
+function filesTranslate_(lang) {
+  if (!LANG_COL[lang]) return { ok: false, error: 'bad_request' };
+  const lock = LockService.getScriptLock();
+  lock.waitLock(25000);
+  try {
+    const ss = SpreadsheetApp.getActiveSpreadsheet();
+    if (!ss.getSheetByName(FILES_NAME)) return { ok: true, remaining: 0, translated: 0 };
+    const sh = filesSheet_(ss);
+    const values = sh.getDataRange().getValues();
+    const col = FILE_COLS.indexOf(LANG_COL[lang]);
+    let done = 0, remaining = 0;
+    const memo = {};
+    for (let r = 1; r < values.length; r++) {
+      const title = String(values[r][3] || '').trim();
+      if (!String(values[r][0] || '').trim() || !title || String(values[r][col] || '').trim()) continue;
+      if (done >= TRANSLATE_PER_CALL) { remaining++; continue; }
+      if (!memo[title]) memo[title] = LanguageApp.translate(title, 'ko', lang);
+      sh.getRange(r + 1, col + 1).setValue(memo[title]);
+      done++;
+    }
+    SpreadsheetApp.flush();
+    return { ok: true, translated: done, remaining: remaining };
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+// 편집기에서 한 번 실행하면 이 코드가 쓰는 권한(시트, 드라이브, 번역)을 한꺼번에 승인받는다.
+function authorize() {
+  const name = SpreadsheetApp.getActiveSpreadsheet().getName();
+  DriveApp.getRootFolder().getName();
+  PropertiesService.getScriptProperties().getProperty('ROOT_FOLDER');
+  LanguageApp.translate('확인', 'ko', 'en');
+  return name;
 }
 
 // 자료 탭에 적힌 파일만 내준다. 드라이브의 다른 파일은 ID를 알아도 받을 수 없다.
