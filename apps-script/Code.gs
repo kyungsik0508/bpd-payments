@@ -11,7 +11,7 @@
 const PASSCODE = '여기에-비밀번호';
 const STAFF_PASSCODE = '여기에-올리기-비밀번호';
 
-const VERSION = 9;
+const VERSION = 10;
 
 const SHEET_NAME = '입금 요청';
 const CASH_NAME = '현금 매출 및 보유';
@@ -23,7 +23,8 @@ const COLS = {
   feeNote: '늦으면 생기는 일', memo: '메모', sourceUrl: '증빙자료 링크',
   seenAt: '확인 시각', paidAt: '완료 시각', createdAt: '등록일'
 };
-const FILE_COLS = ['파일 ID', '종류', '날짜', '제목', '금액(EUR)', '파일명', '형식', '크기(KB)', '올린 사람', '올린 시각', '링크', '지급 방법', '카테고리', '지급처', '원본 링크', '원본 ID', '제목(EN)', '제목(DE)', '원본 제목'];
+const FILE_COLS = ['파일 ID', '종류', '날짜', '제목', '금액(EUR)', '파일명', '형식', '크기(KB)', '올린 사람', '올린 시각', '링크', '지급 방법', '카테고리', '지급처', '원본 링크', '원본 ID', '제목(EN)', '제목(DE)', '원본 제목', '확인 필요'];
+const CHECK_ROW = '어느 장부 줄의 증빙인지 확인 필요';
 const LANG_COL = { en: '제목(EN)', de: '제목(DE)' };
 const TRANSLATE_PER_CALL = 60;
 const INVOICE_NAME = '매입 자료';
@@ -98,6 +99,7 @@ function doPost(e) {
     if (a === 'files.list') return json_(filesList_());
     if (a === 'cash.list') return json_(cashList_(String(req.lang || '')));
     if (a === 'files.reorg') return json_(role === 'staff' ? filesReorg_() : { ok: false, error: 'forbidden' });
+    if (a === 'file.note' || a === 'file.remove') return json_(role === 'staff' ? fileEdit_(a, req) : { ok: false, error: 'forbidden' });
     if (a === 'files.translate') return json_(filesTranslate_(String(req.lang || '')));
     if (a === 'file.get') return json_(fileGet_(String(req.id || '')));
     if (a === 'cash.add' || a === 'file.add' || a === 'invoice.add' || a === 'settlement.add') {
@@ -490,6 +492,10 @@ function importAdd_(req) {
     }
     const postTitle = clean_(src.postTitle, 120);
     const meta = { kind: '기타', date: postDate, title: postTitle || name, amount: '', by: clean_(src.by, 30) || '플로우', name: name, source: url, sourceId: id, sourceTitle: postTitle, method: '', category: '', payee: '' };
+    // 장부에 줄이 없는 자료는 올리는 쪽이 알려 준 종류·금액·지급처를 쓴다 (장부에 줄이 있으면 장부가 우선).
+    if (FILE_KINDS.indexOf(String(src.kind)) >= 0) meta.kind = String(src.kind);
+    if (src.amount !== undefined && src.amount !== '' && isFinite(Number(src.amount))) meta.amount = Math.round(Number(src.amount) * 100) / 100;
+    meta.payee = clean_(src.payee, 60); meta.method = clean_(src.method, 20); meta.category = clean_(src.category, 20);
     const rows = ledgerRows_(ss, tz).filter(function (x) { return x.link === url; });
     const store = storeRows_(ss).filter(function (x) { return x.link === url; });
     if (rows.length) {
@@ -511,7 +517,7 @@ function importAdd_(req) {
     }
     if (!meta.date) return { ok: false, error: 'bad_request', message: 'date' };
     // 한 글에 파일이 여러 개면 금액은 첫 파일에만 적어, 목록에서 합계가 두 번 잡히지 않게 한다.
-    if (samePost) meta.amount = '';
+    if (samePost && (rows.length || store.length)) meta.amount = '';
     const ext = (/\.([A-Za-z0-9]+)$/.exec(name) || ['', ''])[1].toLowerCase();
     const saved = saveFile_(ss, tz, meta, { type: IMPORT_TYPES[ext] || 'application/octet-stream', data: req.file.data }, true);
     SpreadsheetApp.flush();
@@ -606,6 +612,10 @@ function reorgIn_(ss, tz, onlyLink) {
     const v = values[r];
     const before = [v[C['종류']], day_(v[C['날짜']], tz), v[C['제목']], v[C['금액(EUR)']], v[C['지급 방법']], v[C['카테고리']], v[C['지급처']]].join('|');
     const after = [m.kind, m.date, m.title, m.amount, m.method, m.category, m.payee].join('|');
+    // 자동 표시는 자동으로만 붙이고 뗀다. 사람이 적은 확인 메모는 건드리지 않는다.
+    const was = String(v[C['확인 필요']] || '');
+    const now = m.check ? (was && was !== CHECK_ROW ? was : CHECK_ROW) : (was === CHECK_ROW ? '' : was);
+    if (was !== now) { v[C['확인 필요']] = now; if (before === after) changed++; }
     if (before === after) return;
     if (String(v[C['제목']]) !== m.title) { v[C['제목(EN)']] = ''; v[C['제목(DE)']] = ''; }
     v[C['종류']] = m.kind; v[C['날짜']] = Utilities.parseDate(m.date, tz, 'yyyy-MM-dd'); v[C['제목']] = m.title; v[C['금액(EUR)']] = m.amount;
@@ -645,12 +655,42 @@ function reorgIn_(ss, tz, onlyLink) {
     const title = names.length === 1 ? label_(base[0]) : names.join(' / ').slice(0, 120);
     rest.forEach(function (r, i) {
       put(r, { kind: kindOf(base), date: base[0].date || day_(values[r][C['날짜']], tz), title: title, amount: i === 0 && open.length ? Math.round(sum * 100) / 100 : '',
-        method: uniq_(base.map(function (x) { return x.method; })), category: uniq_(base.map(function (x) { return x.cat; })), payee: uniq_(base.map(function (x) { return x.payee; })) });
-      if (base.length > 1) loose.push({ file: String(values[r][C['파일명']]), link: link, title: title });
+        method: uniq_(base.map(function (x) { return x.method; })), category: uniq_(base.map(function (x) { return x.cat; })), payee: uniq_(base.map(function (x) { return x.payee; })), check: names.length > 1 });
+      if (names.length > 1) loose.push({ file: String(values[r][C['파일명']]), link: link, title: title });
     });
   });
   if (changed) sh.getRange(1, 1, values.length, FILE_COLS.length).setValues(values);
   return { changed: changed, loose: loose };
+}
+
+// 자료 한 건에 메모를 달거나(file.note) 자료실에서 뺀다(file.remove: 드라이브 휴지통으로 옮기고 줄을 지운다).
+function fileEdit_(action, req) {
+  const id = String(req.id || '').trim();
+  if (!id) return { ok: false, error: 'bad_request' };
+  const lock = LockService.getScriptLock();
+  lock.waitLock(25000);
+  try {
+    const ss = SpreadsheetApp.getActiveSpreadsheet();
+    const tz = ss.getSpreadsheetTimeZone() || 'Europe/Berlin';
+    const sh = filesSheet_(ss);
+    const values = sh.getDataRange().getValues();
+    let r = -1;
+    for (let k = 1; k < values.length; k++) if (String(values[k][0] || '').trim() === id) { r = k; break; }
+    if (r < 0) return { ok: false, error: 'not_found' };
+    if (action === 'file.remove') {
+      DriveApp.getFileById(id).setTrashed(true);
+      sh.deleteRow(r + 1);
+      return { ok: true };
+    }
+    if (req.hint !== undefined) sh.getRange(r + 1, FILE_COLS.indexOf('원본 제목') + 1).setValue(clean_(req.hint, 150));
+    if (req.check !== undefined) sh.getRange(r + 1, FILE_COLS.indexOf('확인 필요') + 1).setValue(clean_(req.check, 150));
+    SpreadsheetApp.flush();
+    const link = String(values[r][FILE_COLS.indexOf('원본 링크')] || '');
+    if (link) reorgIn_(ss, tz, link);
+    return { ok: true };
+  } finally {
+    lock.releaseLock();
+  }
 }
 
 // 자료 탭 전체를 장부 기준으로 다시 맞추고 날짜순으로 정렬한다.
@@ -818,7 +858,7 @@ function filesList_() {
         amount: amount !== null && isFinite(amount) ? amount : null, name: String(v[5] || ''), type: String(v[6] || ''),
         sizeKb: Number(v[7]) || 0, by: String(v[8] || ''), at: stamp_(v[9], tz),
         method: String(v[11] || ''), category: String(v[12] || ''), payee: String(v[13] || ''), source: flowLink_(v[14]),
-        titleEn: String(v[16] || ''), titleDe: String(v[17] || '')
+        titleEn: String(v[16] || ''), titleDe: String(v[17] || ''), check: String(v[19] || '')
       });
     }
   }
