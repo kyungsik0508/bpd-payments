@@ -25,7 +25,7 @@ button,input{font:inherit;color:inherit}
 [hidden]{display:none!important}
 @media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
 
-.gate{max-width:380px;margin:12vh auto 0;background:var(--surface);border:1px solid var(--line);border-radius:16px;padding:32px 28px;display:flex;flex-direction:column;gap:18px}
+.gate{max-width:380px;width:calc(100% - 32px);margin:12vh auto 0;background:var(--surface);border:1px solid var(--line);border-radius:16px;padding:32px 28px;display:flex;flex-direction:column;gap:18px}
 .gate p{margin:0;font-size:14px;color:var(--muted)}
 .gate form{display:flex;flex-direction:column;gap:12px}
 .gate label{font-size:13px;color:var(--muted)}
@@ -78,6 +78,13 @@ button,input{font:inherit;color:inherit}
 @media (max-width:560px){.row{padding:18px}.kv{grid-template-columns:minmax(0,1fr) auto;gap:2px 12px}.kv .k{grid-column:1/-1}}
 .toast{position:fixed;left:50%;bottom:24px;transform:translateX(-50%);background:var(--ink);color:var(--bg);border-radius:12px;padding:12px 18px;display:flex;gap:16px;align-items:center;max-width:calc(100% - 32px);font-size:14px;z-index:5}
 .toast button{border:0;background:none;color:inherit;text-decoration:underline;cursor:pointer;font:inherit;padding:0;white-space:nowrap}
+.howto{margin:0;padding:0 0 0 18px;display:flex;flex-direction:column;gap:8px}
+.gate-guide{max-width:380px;margin:22px auto 0;padding:0 28px;color:var(--muted);font-size:13px}
+.gate-guide h2,.guide h2{font-size:13px;font-weight:600;letter-spacing:0;margin:0 0 10px;color:var(--muted)}
+.guide{background:var(--surface);border:1px solid var(--line);border-radius:14px;padding:18px 20px;font-size:13px;color:var(--muted)}
+.guide p{margin:12px 0 0}
+.guide .link{margin-top:14px}
+@media (min-width:1340px){.guide{position:fixed;top:48px;left:calc(50% + 454px);width:216px}}
 #copy-out{width:100%;border:1px solid var(--line);border-radius:12px;background:var(--surface);padding:14px;font:inherit;color:inherit}
 </style>
 </head>
@@ -93,6 +100,14 @@ button,input{font:inherit;color:inherit}
     <button class="btn primary" type="submit" id="gate-btn">열기</button>
   </form>
 </main>
+<aside class="gate-guide" id="gate-guide" hidden aria-label="사용법">
+  <h2>이렇게 써요</h2>
+  <ol class="howto">
+    <li>계좌, 송금 메모, 금액 옆의 "복사"를 눌러 은행 앱에 붙여넣어요.</li>
+    <li>이체가 끝나면 "입금 완료"를 눌러요. 잘못 눌렀으면 "되돌리기"로 돌릴 수 있어요.</li>
+    <li>바로 못 보내는 건은 "확인함"만 눌러 두면 봤다는 표시가 남아요.</li>
+  </ol>
+</aside>
 
 <div class="wrap" id="app" hidden>
   <header class="top">
@@ -103,6 +118,7 @@ button,input{font:inherit;color:inherit}
     <div class="top-r">
       <span class="sync" id="sync" role="status"></span>
       <button class="btn" type="button" id="btn-refresh">새로고침</button>
+      <button class="link" type="button" id="btn-guide" aria-expanded="false" aria-controls="guide">사용법</button>
       <button class="link" type="button" id="btn-lock">잠그기</button>
     </div>
   </header>
@@ -126,6 +142,17 @@ button,input{font:inherit;color:inherit}
     <ul class="rows" id="paid"></ul>
     <button class="btn" type="button" id="btn-more" hidden>완료 더 보기</button>
   </section>
+
+  <aside class="guide" id="guide" hidden aria-labelledby="h-guide">
+    <h2 id="h-guide">이렇게 써요</h2>
+    <ol class="howto">
+      <li>계좌, 송금 메모, 금액 옆의 "복사"를 눌러 은행 앱에 붙여넣어요.</li>
+      <li>이체가 끝나면 "입금 완료"를 눌러요. 잘못 눌렀으면 "되돌리기"로 돌릴 수 있어요.</li>
+      <li>바로 못 보내는 건은 "확인함"만 눌러 두면 봤다는 표시가 남아요.</li>
+    </ol>
+    <p>빨간 테두리는 기한이 지났거나 오늘까지인 건이에요. 목록은 2분마다 새로 불러와요.</p>
+    <button class="link" type="button" id="btn-guide-close">닫기</button>
+  </aside>
 </div>
 
 <div class="toast" id="toast" role="status" hidden><span id="toast-text"></span><button type="button" id="toast-act" hidden></button></div>
@@ -184,12 +211,15 @@ function errText(code){
   if(code==="not_configured")return"아직 비밀번호가 설정되지 않았어요. 관리자에게 알려 주세요.";
   return"지금은 불러오지 못했어요. 잠시 뒤 다시 해 주세요.";
 }
+function guideOff(){try{return localStorage.getItem("bpd-guide")==="off"}catch(e){return false}}
+function setGuide(on,remember){$("guide").hidden=!on;$("btn-guide").setAttribute("aria-expanded",String(on));
+  if(remember){try{localStorage.setItem("bpd-guide",on?"on":"off")}catch(e){}}}
 function showGate(msg){
-  clearInterval(timer);$("app").hidden=true;$("gate").hidden=false;$("gate-err").textContent=msg||"";
+  clearInterval(timer);$("app").hidden=true;$("gate").hidden=false;$("gate-guide").hidden=!API;$("gate-err").textContent=msg||"";
   if(!API){$("gate-msg").textContent="아직 시트와 연결되지 않았어요. 연결이 끝나면 여기서 비밀번호를 입력해 열 수 있어요.";$("gate-form").hidden=true;return}
   $("pass").value="";$("pass").focus();
 }
-function showApp(){$("gate").hidden=true;$("app").hidden=false}
+function showApp(){$("gate").hidden=true;$("gate-guide").hidden=true;$("app").hidden=false;setGuide(!guideOff(),false)}
 function apply(res){items=Array.isArray(res.items)?res.items:[];today=S(res.today);loaded=true;
   var d=new Date();$("sync").className="sync";$("sync").textContent=pad(d.getHours())+":"+pad(d.getMinutes())+" 기준";render()}
 
@@ -289,6 +319,9 @@ $("gate-form").addEventListener("submit",function(ev){
     pass="";$("gate-err").textContent=errText(res&&res.error);
   }).catch(function(){$("gate-btn").disabled=false;pass="";$("gate-err").textContent=errText()});
 });
+$("btn-guide").addEventListener("click",function(){var on=$("guide").hidden;setGuide(on,true);
+  if(on&&!window.matchMedia("(min-width:1340px)").matches)$("guide").scrollIntoView({block:"nearest"})});
+$("btn-guide-close").addEventListener("click",function(){setGuide(false,true)});
 $("btn-refresh").addEventListener("click",function(){load()});
 $("btn-lock").addEventListener("click",function(){pass="";items=[];loaded=false;try{localStorage.removeItem("bpd-pass")}catch(e){}showGate("")});
 $("btn-more").addEventListener("click",function(){showAllPaid=true;render()});
