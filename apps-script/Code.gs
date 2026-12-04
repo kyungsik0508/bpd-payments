@@ -1,24 +1,34 @@
 /**
- * BPD 입금 요청 웹페이지와 회계 시트를 잇는 코드.
+ * BPD 입금 요청·회계 자료 웹페이지와 회계 시트를 잇는 코드.
  *
- * 쓰는 법
- * 1. 아래 PASSCODE 를 원하는 비밀번호로 바꾼다. (대표님이 웹페이지에서 입력할 값)
- * 2. 오른쪽 위 [배포] > [새 배포] > 유형 "웹 앱"
- *    - 다음 사용자 인증 정보로 실행: 나
- *    - 액세스 권한이 있는 사용자: 모든 사용자
- * 3. 배포 후 나오는 "웹 앱 URL" (https://script.google.com/macros/s/.../exec) 을 Claude 에게 알려준다.
+ * 비밀번호는 두 가지다.
+ * - PASSCODE: 보기·입금 처리용 (대표님). 입금 요청을 보고 완료를 누르고, 자료를 내려받을 수 있다.
+ * - STAFF_PASSCODE: 올리기용 (직원). 위 권한에 더해 현금 지출·현금매출·파일을 올릴 수 있다.
  *
- * 비밀번호를 바꾸면 [배포] > [배포 관리] > 연필 아이콘 > 버전 "새 버전" 으로 다시 배포해야 반영된다.
+ * 코드를 바꾼 뒤에는 [배포] > [배포 관리] > 연필 아이콘 > 버전 "새 버전" 으로 다시 배포해야 반영된다.
+ * 파일은 내 드라이브의 "BPD 회계 자료" 폴더에 월별로 저장된다.
  */
 const PASSCODE = '여기에-비밀번호';
+const STAFF_PASSCODE = '여기에-올리기-비밀번호';
 
 const SHEET_NAME = '입금 요청';
+const CASH_NAME = '현금 매출 및 보유';
+const FILES_NAME = '자료';
+const ROOT_FOLDER_NAME = 'BPD 회계 자료';
 const COLS = {
   id: 'ID', status: '상태', due: '마감일', title: '항목', amount: '금액(EUR)',
   payee: '받는 곳', account: 'IBAN', bank: '은행/BIC', ref: '송금 메모',
   feeNote: '늦으면 생기는 일', memo: '메모', sourceUrl: '증빙자료 링크',
   seenAt: '확인 시각', paidAt: '완료 시각', createdAt: '등록일'
 };
+const FILE_COLS = ['파일 ID', '종류', '날짜', '제목', '금액(EUR)', '파일명', '형식', '크기(KB)', '올린 사람', '올린 시각', '링크'];
+const FILE_KINDS = ['현금 지출', '현금 매출', '매입 인보이스', '매출 정산서', '기타'];
+const FILE_TYPES = {
+  'image/jpeg': 'jpg', 'image/png': 'png', 'image/webp': 'webp', 'application/pdf': 'pdf', 'text/csv': 'csv',
+  'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet': 'xlsx'
+};
+const EXPENSE_CATEGORIES = ['비품', '매입', '통신비', '임대료', '택배', '기타', '세금', '보험료', '인건비'];
+const MAX_FILE_B64 = 20 * 1024 * 1024;   // 원본 약 15MB
 const STATUS_TO_KEY = { '요청': 'open', '확인': 'seen', '완료': 'paid' };
 const KEY_TO_STATUS = { open: '요청', seen: '확인', paid: '완료' };
 const LEDGER_NAME = /^\d{4} 지출 내역$/;  // 완료하면 처리 유무를 함께 체크할 탭
@@ -30,6 +40,10 @@ function doGet() {
   return json_({ ok: true, service: 'bpd-payments' });
 }
 
+function configured_(v) {
+  return !!v && v.indexOf('여기에-') !== 0;
+}
+
 function doPost(e) {
   let req = {};
   try {
@@ -37,25 +51,41 @@ function doPost(e) {
   } catch (err) {
     return json_({ ok: false, error: 'bad_request' });
   }
-  if (PASSCODE === '여기에-비밀번호' || !PASSCODE) {
-    return json_({ ok: false, error: 'not_configured' });
-  }
+  if (!configured_(PASSCODE)) return json_({ ok: false, error: 'not_configured' });
   const cache = CacheService.getScriptCache();
   const fails = Number(cache.get('fails') || 0);
   if (fails >= MAX_FAILS) return json_({ ok: false, error: 'locked' });
-  if (String(req.pass || '') !== PASSCODE) {
+  const pass = String(req.pass || '');
+  let role = '';
+  if (configured_(STAFF_PASSCODE) && pass === STAFF_PASSCODE) role = 'staff';
+  else if (pass === PASSCODE) role = 'viewer';
+  if (!role) {
     cache.put('fails', String(fails + 1), LOCK_SECONDS);
     return json_({ ok: false, error: 'wrong_pass' });
   }
 
   try {
-    if (req.action === 'list') return json_(list_());
-    if (req.action === 'set') return json_(setStatus_(String(req.id || ''), String(req.status || '')));
+    const a = req.action;
+    if (a === 'list') return json_(withRole_(list_(), role));
+    if (a === 'set') return json_(withRole_(setStatus_(String(req.id || ''), String(req.status || '')), role));
+    if (a === 'files.list') return json_(filesList_());
+    if (a === 'file.get') return json_(fileGet_(String(req.id || '')));
+    if (a === 'cash.add' || a === 'file.add') {
+      if (role !== 'staff') return json_({ ok: false, error: 'forbidden' });
+      return json_(a === 'cash.add' ? cashAdd_(req) : fileAdd_(req));
+    }
     return json_({ ok: false, error: 'unknown_action' });
   } catch (err) {
     return json_({ ok: false, error: 'server_error', message: String(err && err.message || err) });
   }
 }
+
+function withRole_(res, role) {
+  if (res && res.ok) { res.role = role; res.canUpload = role === 'staff'; res.categories = EXPENSE_CATEGORIES; res.kinds = FILE_KINDS; }
+  return res;
+}
+
+// ───────── 입금 요청 ─────────
 
 function sheet_() {
   const ss = SpreadsheetApp.getActiveSpreadsheet();
@@ -208,6 +238,204 @@ function syncLedger_(ss, link, amount, paid) {
     }
   });
   if (hits.length === 1) hits[0].setValue(paid);
+}
+
+// ───────── 올리기: 현금 지출, 현금 매출, 파일 ─────────
+
+function clean_(v, max) {
+  return String(v == null ? '' : v).replace(/[\r\n\t]+/g, ' ').trim().slice(0, max);
+}
+
+function readEntry_(req) {
+  const date = String(req.date || '');
+  const amount = Number(req.amount);
+  const out = {
+    date: /^\d{4}-\d{2}-\d{2}$/.test(date) ? date : '',
+    title: clean_(req.title, 120),
+    detail: clean_(req.detail, 200),
+    amount: isFinite(amount) ? Math.round(amount * 100) / 100 : NaN,
+    category: EXPENSE_CATEGORIES.indexOf(String(req.category)) >= 0 ? String(req.category) : '기타',
+    payee: clean_(req.payee, 80),
+    by: clean_(req.by, 30),
+    kind: String(req.kind || '')
+  };
+  return out;
+}
+
+// 내용이 있는 마지막 줄의 다음 줄 번호. cols 는 "비어 있는지" 볼 열 번호들(0부터).
+function nextRow_(values, cols) {
+  let last = 0;
+  for (let r = 1; r < values.length; r++) {
+    if (cols.some(function (c) { const v = values[r][c]; return v !== '' && v !== null && v !== undefined; })) last = r;
+  }
+  return last + 2;
+}
+
+function copyFormat_(sh, fromRow, toRow, width) {
+  if (fromRow < 2) return;
+  sh.getRange(fromRow, 1, 1, width).copyTo(sh.getRange(toRow, 1, 1, width), SpreadsheetApp.CopyPasteType.PASTE_FORMAT, false);
+}
+
+function cashAdd_(req) {
+  const en = readEntry_(req);
+  if (en.kind !== 'expense' && en.kind !== 'sale') return { ok: false, error: 'bad_request', message: 'kind' };
+  if (!en.date || !en.title || !(en.amount > 0)) return { ok: false, error: 'bad_request', message: 'fields' };
+  const lock = LockService.getScriptLock();
+  lock.waitLock(20000);
+  try {
+    const ss = SpreadsheetApp.getActiveSpreadsheet();
+    const tz = ss.getSpreadsheetTimeZone() || 'Europe/Berlin';
+    const dateCell = Utilities.parseDate(en.date, tz, 'yyyy-MM-dd');
+    const cash = ss.getSheetByName(CASH_NAME);
+    if (!cash) throw new Error('"' + CASH_NAME + '" 탭을 찾을 수 없습니다.');
+    const year = en.date.slice(0, 4);
+    let ledger = null;
+    if (en.kind === 'expense') {
+      ledger = ss.getSheetByName(year + ' 지출 내역');
+      if (!ledger) throw new Error('"' + year + ' 지출 내역" 탭을 찾을 수 없습니다.');
+    }
+    // 시트에 쓰기 전에 파일부터 저장한다. 파일 저장이 실패하면 아무 줄도 생기지 않는다.
+    let saved = null;
+    if (req.file) {
+      saved = saveFile_(ss, tz, {
+        kind: en.kind === 'expense' ? '현금 지출' : '현금 매출', date: en.date,
+        title: en.detail || en.title, amount: en.amount, by: en.by
+      }, req.file);
+    }
+    const label = en.kind === 'expense' ? (en.detail || en.title) : en.title;
+    const cv = cash.getDataRange().getValues();
+    const cr = nextRow_(cv, [0, 1, 2]);
+    copyFormat_(cash, cr - 1, cr, 3);
+    cash.getRange(cr, 1).setValue(dateCell);
+    cash.getRange(cr, 2).setValue(label);
+    cash.getRange(cr, 3).setValue(en.kind === 'expense' ? -en.amount : en.amount);
+    if (ledger) {
+      const lv = ledger.getDataRange().getValues();
+      const head = lv[0].map(String);
+      const col = function (name) { const i = head.indexOf(name); if (i < 0) throw new Error('머리글 "' + name + '" 을 찾을 수 없습니다.'); return i; };
+      const c = {
+        month: col('월'), date: col('날짜'), item: col('지출 항목명'), detail: col('상세 내역'), amount: col('금액(EUR)'),
+        cat: col('카테고리'), payee: col('지급처'), method: col('지급 방법'), link: col('증빙자료 링크'), done: col('처리 유무'), note: col('비고')
+      };
+      const lr = nextRow_(lv, [c.date, c.item, c.amount]);
+      copyFormat_(ledger, lr - 1, lr, c.note + 1);
+      const put = function (ci, v) { ledger.getRange(lr, ci + 1).setValue(v); };
+      put(c.month, Number(en.date.slice(5, 7)));
+      put(c.date, dateCell);
+      put(c.item, en.title);
+      put(c.detail, en.detail || en.title);
+      put(c.amount, en.amount);
+      put(c.cat, en.category);
+      put(c.payee, en.payee);
+      put(c.method, '현금');
+      put(c.link, saved ? saved.url : '');
+      put(c.done, true);
+      put(c.note, '웹 등록' + (en.by ? ' (' + en.by + ')' : ''));
+    }
+    SpreadsheetApp.flush();
+    return { ok: true, fileId: saved ? saved.id : '' };
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+function fileAdd_(req) {
+  const en = readEntry_(req);
+  if (FILE_KINDS.indexOf(en.kind) < 0) return { ok: false, error: 'bad_request', message: 'kind' };
+  if (!en.date || !en.title || !req.file) return { ok: false, error: 'bad_request', message: 'fields' };
+  const lock = LockService.getScriptLock();
+  lock.waitLock(20000);
+  try {
+    const ss = SpreadsheetApp.getActiveSpreadsheet();
+    const tz = ss.getSpreadsheetTimeZone() || 'Europe/Berlin';
+    const saved = saveFile_(ss, tz, { kind: en.kind, date: en.date, title: en.title, amount: en.amount > 0 ? en.amount : '', by: en.by }, req.file);
+    SpreadsheetApp.flush();
+    return { ok: true, fileId: saved.id };
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+function filesSheet_(ss) {
+  let sh = ss.getSheetByName(FILES_NAME);
+  if (!sh) {
+    sh = ss.insertSheet(FILES_NAME);
+    sh.getRange(1, 1, 1, FILE_COLS.length).setValues([FILE_COLS]);
+    sh.setFrozenRows(1);
+  }
+  return sh;
+}
+
+function folderFor_(month) {
+  const props = PropertiesService.getScriptProperties();
+  let root = null;
+  const rootId = props.getProperty('ROOT_FOLDER');
+  if (rootId) { try { root = DriveApp.getFolderById(rootId); } catch (err) { root = null; } }
+  if (!root) {
+    root = DriveApp.createFolder(ROOT_FOLDER_NAME);
+    props.setProperty('ROOT_FOLDER', root.getId());
+  }
+  const it = root.getFoldersByName(month);
+  return it.hasNext() ? it.next() : root.createFolder(month);
+}
+
+function saveFile_(ss, tz, meta, file) {
+  const type = String(file.type || '');
+  const ext = FILE_TYPES[type];
+  if (!ext) throw new Error('올릴 수 없는 파일 형식입니다: ' + type);
+  const data = String(file.data || '');
+  if (!data || data.length > MAX_FILE_B64) throw new Error('파일이 비었거나 너무 큽니다.');
+  const bytes = Utilities.base64Decode(data);
+  const safe = function (s) { return String(s).replace(/[\\\/:*?"<>|#%]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 60); };
+  const name = meta.date.replace(/-/g, '') + '_' + safe(meta.kind) + '_' + safe(meta.title) +
+    (meta.amount !== '' && isFinite(Number(meta.amount)) ? '_' + Number(meta.amount).toFixed(2) + 'EUR' : '') + '.' + ext;
+  const f = folderFor_(meta.date.slice(0, 7)).createFile(Utilities.newBlob(bytes, type, name));
+  const sh = filesSheet_(ss);
+  const values = sh.getDataRange().getValues();
+  const r = nextRow_(values, [0]);
+  const row = [f.getId(), meta.kind, Utilities.parseDate(meta.date, tz, 'yyyy-MM-dd'), meta.title,
+    meta.amount === '' ? '' : Number(meta.amount), name, type, Math.round(bytes.length / 1024), meta.by || '', new Date(), f.getUrl()];
+  sh.getRange(r, 1, 1, row.length).setValues([row]);
+  return { id: f.getId(), url: f.getUrl(), name: name };
+}
+
+function filesList_() {
+  const ss = SpreadsheetApp.getActiveSpreadsheet();
+  const tz = ss.getSpreadsheetTimeZone() || 'Europe/Berlin';
+  const sh = ss.getSheetByName(FILES_NAME);
+  const files = [];
+  if (sh) {
+    const values = sh.getDataRange().getValues();
+    for (let r = 1; r < values.length; r++) {
+      const v = values[r];
+      const id = String(v[0] || '').trim();
+      if (!id) continue;
+      const amount = v[4] === '' ? null : Number(v[4]);
+      files.push({
+        id: id, kind: String(v[1] || ''), date: day_(v[2], tz), title: String(v[3] || ''),
+        amount: amount !== null && isFinite(amount) ? amount : null, name: String(v[5] || ''), type: String(v[6] || ''),
+        sizeKb: Number(v[7]) || 0, by: String(v[8] || ''), at: stamp_(v[9], tz)
+      });
+    }
+  }
+  files.sort(function (a, b) { return a.date < b.date ? 1 : a.date > b.date ? -1 : (a.at < b.at ? 1 : -1); });
+  return { ok: true, files: files.slice(0, 500) };
+}
+
+// 자료 탭에 적힌 파일만 내준다. 드라이브의 다른 파일은 ID를 알아도 받을 수 없다.
+function fileGet_(id) {
+  if (!id) return { ok: false, error: 'bad_request' };
+  const ss = SpreadsheetApp.getActiveSpreadsheet();
+  const sh = ss.getSheetByName(FILES_NAME);
+  if (!sh) return { ok: false, error: 'not_found' };
+  const values = sh.getDataRange().getValues();
+  let row = null;
+  for (let r = 1; r < values.length; r++) {
+    if (String(values[r][0] || '').trim() === id) { row = values[r]; break; }
+  }
+  if (!row) return { ok: false, error: 'not_found' };
+  const blob = DriveApp.getFileById(id).getBlob();
+  return { ok: true, name: String(row[5] || 'file'), type: String(row[6] || blob.getContentType()), data: Utilities.base64Encode(blob.getBytes()) };
 }
 
 function json_(obj) {

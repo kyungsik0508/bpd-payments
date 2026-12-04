@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex,nofollow">
-<title>입금 요청</title>
+<title>BPD 회계</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=DM+Mono:wght@400;500&family=Inter:wght@400;500;600&family=Noto+Sans+KR:wght@400;500;600&display=swap" rel="stylesheet">
 <style>
@@ -12,10 +12,11 @@
 @media (prefers-color-scheme:dark){:root{color-scheme:dark;--bg:#141414;--surface:#1c1c1c;--ink:#ececec;--muted:#9a9a9a;--line:#333333;--soft:#262626;--accent:#ececec;--accent-ink:#141414;--danger:#ff8a80;--danger-bg:#3a1d1a;--warn:#e9bd6a;--warn-bg:#33290f;--ok:#a6d98a;--ok-bg:#1e3016}}
 *{box-sizing:border-box}
 body{margin:0;background:var(--bg);color:var(--ink);font:400 15px/1.6 var(--font);-webkit-text-size-adjust:100%}
-.wrap{max-width:860px;margin:0 auto;padding:48px 20px 120px;display:flex;flex-direction:column;gap:44px}
+.wrap{max-width:860px;margin:0 auto;padding:32px 20px 120px;display:flex;flex-direction:column;gap:36px}
+.view{display:flex;flex-direction:column;gap:44px}
 h1,h2{margin:0;font-weight:600;letter-spacing:-.01em}h1{font-size:30px;line-height:1.2}h2{font-size:20px}
 .muted{color:var(--muted)}
-button,input{font:inherit;color:inherit}
+button,input,select,textarea{font:inherit;color:inherit}
 .btn{border:1px solid var(--line);background:var(--surface);border-radius:9px;padding:9px 16px;cursor:pointer;white-space:nowrap;font-weight:500}
 .btn:hover{background:var(--soft)}.btn.primary{background:var(--accent);border-color:var(--accent);color:var(--accent-ink)}.btn.primary:hover{opacity:.85}
 .btn[disabled]{opacity:.5;cursor:default}
@@ -32,6 +33,11 @@ button,input{font:inherit;color:inherit}
 .gate input{height:44px;border:1px solid var(--line);border-radius:9px;background:var(--surface);padding:0 12px;width:100%}
 .err{color:var(--danger);font-size:13px;min-height:20px}
 
+.nav{display:flex;gap:6px;flex-wrap:wrap;align-items:center}
+.nav a{padding:7px 14px;border-radius:999px;color:var(--muted);text-decoration:none;font-weight:500;font-size:14px}
+.nav a:hover{background:var(--soft);color:var(--ink)}
+.nav a[aria-current="page"]{background:var(--ink);color:var(--bg)}
+.nav .sp{flex:1}
 .top{display:flex;flex-wrap:wrap;gap:16px 24px;align-items:flex-end;justify-content:space-between}
 .top p{margin:6px 0 0;font-size:14px}
 .top-r{display:flex;flex-wrap:wrap;gap:14px;align-items:center}
@@ -76,6 +82,37 @@ button,input{font:inherit;color:inherit}
 .empty{background:var(--surface);border:1px solid var(--line);border-radius:16px;padding:30px 24px;color:var(--muted)}
 #btn-more{margin-top:16px}
 @media (max-width:560px){.row{padding:18px}.kv{grid-template-columns:minmax(0,1fr) auto;gap:2px 12px}.kv .k{grid-column:1/-1}}
+
+.form{background:var(--surface);border:1px solid var(--line);border-radius:16px;padding:24px;display:flex;flex-direction:column;gap:22px}
+.seg{display:inline-flex;border:1px solid var(--line);border-radius:9px;overflow:hidden;background:var(--surface);align-self:flex-start;flex-wrap:wrap}
+.seg label{padding:9px 16px;font-size:14px;cursor:pointer;border-left:1px solid var(--line);white-space:nowrap;font-weight:500}
+.seg label:first-of-type{border-left:0}
+.seg input{position:absolute;opacity:0;pointer-events:none}
+.seg input:checked+label{background:var(--ink);color:var(--bg)}
+.seg input:focus-visible+label{outline:2px solid var(--ink);outline-offset:-2px}
+.fields{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:18px 16px}
+.fld{display:flex;flex-direction:column;gap:6px;min-width:0}
+.fld label{font-size:13px;color:var(--muted)}
+.fld input,.fld select{height:42px;border:1px solid var(--line);border-radius:9px;background:var(--surface);padding:0 12px;width:100%}
+.fld input[type=file]{height:auto;padding:9px 12px}
+.fld small{font-size:12px;color:var(--muted)}
+.c2{grid-column:span 2}.c3{grid-column:span 3}.c4{grid-column:span 4}.c6{grid-column:span 6}
+.form-foot{display:flex;flex-wrap:wrap;gap:10px;align-items:center;justify-content:flex-end}
+.form-foot .err{margin-right:auto;min-height:0}
+@media (max-width:640px){.c2,.c3,.c4{grid-column:span 6}}
+
+.filters{display:flex;flex-wrap:wrap;gap:10px;align-items:center}
+.filters select{height:40px;border:1px solid var(--line);border-radius:9px;background:var(--surface);padding:0 12px}
+.files{list-style:none;margin:0;padding:0;background:var(--surface);border:1px solid var(--line);border-radius:16px;overflow:hidden}
+.files:empty{display:none}
+.file{display:grid;grid-template-columns:minmax(0,1fr) auto auto;gap:6px 18px;align-items:center;padding:16px 22px;border-top:1px solid var(--soft)}
+.file:first-child{border-top:0}
+.f-meta{display:flex;flex-wrap:wrap;gap:6px 10px;align-items:center;font-size:13px;color:var(--muted)}
+.f-ttl{font-weight:600;overflow-wrap:anywhere}
+.f-sub{font-size:13px;color:var(--muted);overflow-wrap:anywhere}
+.f-amt{font-weight:600;font-variant-numeric:tabular-nums;white-space:nowrap}
+@media (max-width:560px){.file{grid-template-columns:minmax(0,1fr) auto}.f-amt{grid-column:1;justify-self:start}}
+
 .toast{position:fixed;left:50%;bottom:24px;transform:translateX(-50%);background:var(--ink);color:var(--bg);border-radius:12px;padding:12px 18px;display:flex;gap:16px;align-items:center;max-width:calc(100% - 32px);font-size:14px;z-index:5}
 .toast button{border:0;background:none;color:inherit;text-decoration:underline;cursor:pointer;font:inherit;padding:0;white-space:nowrap}
 .howto{margin:0;padding:0 0 0 18px;display:flex;flex-direction:column;gap:8px}
@@ -91,8 +128,8 @@ button,input{font:inherit;color:inherit}
 <body>
 
 <main class="gate" id="gate" hidden>
-  <h1>입금 요청</h1>
-  <p id="gate-msg">비밀번호를 입력하면 목록이 열려요. 이 기기에서는 한 번만 입력하면 돼요.</p>
+  <h1>BPD 회계</h1>
+  <p id="gate-msg">비밀번호를 입력하면 열려요. 이 기기에서는 한 번만 입력하면 돼요.</p>
   <form id="gate-form" novalidate>
     <label for="pass">비밀번호</label>
     <input id="pass" type="password" autocomplete="current-password">
@@ -101,7 +138,7 @@ button,input{font:inherit;color:inherit}
   </form>
 </main>
 <aside class="gate-guide" id="gate-guide" hidden aria-label="사용법">
-  <h2>이렇게 써요</h2>
+  <h2>입금 요청은 이렇게 써요</h2>
   <ol class="howto">
     <li>계좌, 송금 메모, 금액 옆의 "복사"를 눌러 은행 앱에 붙여넣어요.</li>
     <li>이체가 끝나면 "입금 완료"를 눌러요. 잘못 눌렀으면 "되돌리기"로 돌릴 수 있어요.</li>
@@ -110,49 +147,107 @@ button,input{font:inherit;color:inherit}
 </aside>
 
 <div class="wrap" id="app" hidden>
-  <header class="top">
-    <div>
-      <h1>입금 요청</h1>
-      <p class="muted" id="today"></p>
+  <nav class="nav" aria-label="화면">
+    <a href="#pay" id="nav-pay">입금 요청</a>
+    <a href="#upload" id="nav-upload" hidden>올리기</a>
+    <a href="#files" id="nav-files">자료실</a>
+    <span class="sp"></span>
+    <button class="link" type="button" id="btn-lock">잠그기</button>
+  </nav>
+
+  <div class="view" id="view-pay">
+    <header class="top">
+      <div>
+        <h1>입금 요청</h1>
+        <p class="muted" id="today"></p>
+      </div>
+      <div class="top-r">
+        <span class="sync" id="sync" role="status"></span>
+        <button class="btn" type="button" id="btn-refresh">새로고침</button>
+        <button class="link" type="button" id="btn-guide" aria-expanded="false" aria-controls="guide">사용법</button>
+      </div>
+    </header>
+    <textarea id="copy-out" rows="3" readonly hidden aria-label="복사할 내용"></textarea>
+
+    <section class="tiles" aria-label="요약">
+      <div class="tile" id="t-now"><span class="k">오늘까지 보내야 함</span><span class="v" id="v-now"></span><span class="s" id="s-now"></span></div>
+      <div class="tile"><span class="k">7일 안에 마감</span><span class="v" id="v-week"></span><span class="s" id="s-week"></span></div>
+      <div class="tile"><span class="k">미처리 합계</span><span class="v sm" id="v-sum"></span><span class="s" id="s-sum"></span></div>
+      <div class="tile"><span class="k">이번 달 완료</span><span class="v" id="v-done"></span><span class="s" id="s-done"></span></div>
+    </section>
+
+    <section aria-labelledby="h-open">
+      <div class="sec-head"><h2 id="h-open">처리할 것</h2><span class="muted" id="open-count"></span></div>
+      <ul class="rows" id="open"></ul>
+      <div class="empty" id="open-empty">목록을 불러오는 중…</div>
+    </section>
+
+    <section aria-labelledby="h-paid" id="sec-paid" hidden>
+      <div class="sec-head"><h2 id="h-paid">완료</h2><span class="muted" id="paid-count"></span></div>
+      <ul class="rows" id="paid"></ul>
+      <button class="btn" type="button" id="btn-more" hidden>완료 더 보기</button>
+    </section>
+
+    <aside class="guide" id="guide" hidden aria-labelledby="h-guide">
+      <h2 id="h-guide">이렇게 써요</h2>
+      <ol class="howto">
+        <li>계좌, 송금 메모, 금액 옆의 "복사"를 눌러 은행 앱에 붙여넣어요.</li>
+        <li>이체가 끝나면 "입금 완료"를 눌러요. 잘못 눌렀으면 "되돌리기"로 돌릴 수 있어요.</li>
+        <li>바로 못 보내는 건은 "확인함"만 눌러 두면 봤다는 표시가 남아요.</li>
+      </ol>
+      <p>빨간 테두리는 기한이 지났거나 오늘까지인 건이에요. 목록은 2분마다 새로 불러와요.</p>
+      <button class="link" type="button" id="btn-guide-close">닫기</button>
+    </aside>
+  </div>
+
+  <div class="view" id="view-upload" hidden>
+    <header class="top">
+      <div>
+        <h1>올리기</h1>
+        <p class="muted">올리면 회계 시트에 바로 기록되고, 파일은 자료실에서 다시 받을 수 있어요.</p>
+      </div>
+    </header>
+    <form class="form" id="up-form" novalidate>
+      <div class="seg" role="radiogroup" aria-label="무엇을 올리나요">
+        <input type="radio" name="up-kind" id="k-expense" value="expense" checked><label for="k-expense">현금 지출</label>
+        <input type="radio" name="up-kind" id="k-sale" value="sale"><label for="k-sale">현금 매출</label>
+        <input type="radio" name="up-kind" id="k-file" value="file"><label for="k-file">파일 올리기</label>
+      </div>
+      <div class="fields">
+        <div class="fld c2" data-for="file"><label for="u-fkind">종류</label><select id="u-fkind"><option>매입 인보이스</option><option>매출 정산서</option><option>기타</option></select></div>
+        <div class="fld c2" data-for="expense sale file"><label for="u-date">날짜</label><input id="u-date" type="date"></div>
+        <div class="fld c2" data-for="expense sale file"><label for="u-amount" id="l-amount">금액 (EUR)</label><input id="u-amount" inputmode="decimal" autocomplete="off" placeholder="29.98"></div>
+        <div class="fld c2" data-for="expense"><label for="u-cat">카테고리</label><select id="u-cat"></select></div>
+        <div class="fld c2" data-for="expense"><label for="u-item">지출 항목명</label><input id="u-item" maxlength="40" autocomplete="off" placeholder="비품"></div>
+        <div class="fld c4" data-for="expense"><label for="u-detail">상세 내역</label><input id="u-detail" maxlength="200" autocomplete="off" placeholder="쇼룸 커피 원두 구매"></div>
+        <div class="fld c6" data-for="sale file"><label for="u-title" id="l-title">내용</label><input id="u-title" maxlength="120" autocomplete="off" placeholder="엽서 1개 판매"></div>
+        <div class="fld c3" data-for="expense"><label for="u-payee">지급처</label><input id="u-payee" maxlength="80" autocomplete="off" placeholder="REWE"></div>
+        <div class="fld c3" data-for="expense sale file"><label for="u-by">올린 사람</label><input id="u-by" maxlength="30" autocomplete="off" placeholder="경식"></div>
+        <div class="fld c6" data-for="expense file"><label for="u-file" id="l-file">영수증</label><input id="u-file" type="file" accept="image/jpeg,image/png,image/webp,application/pdf,.csv,.xlsx"><small id="u-file-hint">사진은 올릴 때 자동으로 줄여요. JPG, PNG, PDF를 올릴 수 있어요.</small></div>
+      </div>
+      <div class="form-foot">
+        <span class="err" id="up-err" role="alert"></span>
+        <button class="btn primary" type="submit" id="up-btn">올리기</button>
+      </div>
+    </form>
+  </div>
+
+  <div class="view" id="view-files" hidden>
+    <header class="top">
+      <div>
+        <h1>자료실</h1>
+        <p class="muted" id="files-sub">올린 영수증과 파일을 언제든 내려받을 수 있어요.</p>
+      </div>
+      <div class="top-r"><button class="btn" type="button" id="btn-files-refresh">새로고침</button></div>
+    </header>
+    <div class="filters">
+      <select id="ff-kind" aria-label="종류"></select>
+      <select id="ff-month" aria-label="월"></select>
+      <span class="muted" id="files-count" style="font-size:13px"></span>
     </div>
-    <div class="top-r">
-      <span class="sync" id="sync" role="status"></span>
-      <button class="btn" type="button" id="btn-refresh">새로고침</button>
-      <button class="link" type="button" id="btn-guide" aria-expanded="false" aria-controls="guide">사용법</button>
-      <button class="link" type="button" id="btn-lock">잠그기</button>
-    </div>
-  </header>
-  <textarea id="copy-out" rows="3" readonly hidden aria-label="복사할 내용"></textarea>
-
-  <section class="tiles" aria-label="요약">
-    <div class="tile" id="t-now"><span class="k">오늘까지 보내야 함</span><span class="v" id="v-now"></span><span class="s" id="s-now"></span></div>
-    <div class="tile"><span class="k">7일 안에 마감</span><span class="v" id="v-week"></span><span class="s" id="s-week"></span></div>
-    <div class="tile"><span class="k">미처리 합계</span><span class="v sm" id="v-sum"></span><span class="s" id="s-sum"></span></div>
-    <div class="tile"><span class="k">이번 달 완료</span><span class="v" id="v-done"></span><span class="s" id="s-done"></span></div>
-  </section>
-
-  <section aria-labelledby="h-open">
-    <div class="sec-head"><h2 id="h-open">처리할 것</h2><span class="muted" id="open-count"></span></div>
-    <ul class="rows" id="open"></ul>
-    <div class="empty" id="open-empty">목록을 불러오는 중…</div>
-  </section>
-
-  <section aria-labelledby="h-paid" id="sec-paid" hidden>
-    <div class="sec-head"><h2 id="h-paid">완료</h2><span class="muted" id="paid-count"></span></div>
-    <ul class="rows" id="paid"></ul>
-    <button class="btn" type="button" id="btn-more" hidden>완료 더 보기</button>
-  </section>
-
-  <aside class="guide" id="guide" hidden aria-labelledby="h-guide">
-    <h2 id="h-guide">이렇게 써요</h2>
-    <ol class="howto">
-      <li>계좌, 송금 메모, 금액 옆의 "복사"를 눌러 은행 앱에 붙여넣어요.</li>
-      <li>이체가 끝나면 "입금 완료"를 눌러요. 잘못 눌렀으면 "되돌리기"로 돌릴 수 있어요.</li>
-      <li>바로 못 보내는 건은 "확인함"만 눌러 두면 봤다는 표시가 남아요.</li>
-    </ol>
-    <p>빨간 테두리는 기한이 지났거나 오늘까지인 건이에요. 목록은 2분마다 새로 불러와요.</p>
-    <button class="link" type="button" id="btn-guide-close">닫기</button>
-  </aside>
+    <ul class="files" id="files"></ul>
+    <div class="empty" id="files-empty">목록을 불러오는 중…</div>
+  </div>
 </div>
 
 <div class="toast" id="toast" role="status" hidden><span id="toast-text"></span><button type="button" id="toast-act" hidden></button></div>
@@ -181,9 +276,10 @@ function dayNum(s){var m=/^(\d{4})-(\d{2})-(\d{2})/.exec(S(s));return m?Date.UTC
 function fmtDue(s){var n=dayNum(s);if(n==null)return"";var d=new Date(n*864e5);return(d.getUTCMonth()+1)+"/"+d.getUTCDate()+" ("+DOW[d.getUTCDay()]+")"}
 function fmtStamp(s){var m=/^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})/.exec(S(s));return m?(+m[2])+"/"+(+m[3])+" "+m[4]+":"+m[5]:""}
 function isHttps(v){return typeof v==="string"&&/^https:\/\/[^\s]+$/.test(v)}
+function ls(k,v){try{if(v===undefined)return localStorage.getItem(k)||"";if(v===null)localStorage.removeItem(k);else localStorage.setItem(k,v)}catch(e){}return""}
 
-var pass="",items=[],today="",loaded=false,busy=false,showAllPaid=false,timer=0;
-try{pass=localStorage.getItem("bpd-pass")||""}catch(e){}
+var pass=ls("bpd-pass"),items=[],today="",loaded=false,busy=false,showAllPaid=false,timer=0;
+var canUpload=false,categories=[],view="pay",files=null,filesBusy=false,upBusy=false;
 
 function chip(due){var n=dayNum(due),t=dayNum(today);if(n==null||t==null)return{t:"기한 없음",c:"none"};var k=n-t;
   if(k<0)return{t:"연체 "+(-k)+"일",c:"late"};if(k===0)return{t:"오늘 마감",c:"late"};
@@ -209,19 +305,22 @@ function errText(code){
   if(code==="wrong_pass")return"비밀번호가 맞지 않아요.";
   if(code==="locked")return"틀린 시도가 많아 잠시 잠겼어요. 10분 뒤에 다시 해 주세요.";
   if(code==="not_configured")return"아직 비밀번호가 설정되지 않았어요. 관리자에게 알려 주세요.";
-  return"지금은 불러오지 못했어요. 잠시 뒤 다시 해 주세요.";
+  if(code==="forbidden")return"올리기용 비밀번호로 들어와야 할 수 있어요.";
+  if(code==="unknown_action")return"아직 이 기능이 시트 쪽에 배포되지 않았어요.";
+  return"지금은 처리하지 못했어요. 잠시 뒤 다시 해 주세요.";
 }
-function guideOff(){try{return localStorage.getItem("bpd-guide")==="off"}catch(e){return false}}
-function setGuide(on,remember){$("guide").hidden=!on;$("btn-guide").setAttribute("aria-expanded",String(on));
-  if(remember){try{localStorage.setItem("bpd-guide",on?"on":"off")}catch(e){}}}
+function guideOff(){return ls("bpd-guide")==="off"}
+function setGuide(on,remember){$("guide").hidden=!on;$("btn-guide").setAttribute("aria-expanded",String(on));if(remember)ls("bpd-guide",on?"on":"off")}
 function showGate(msg){
   clearInterval(timer);$("app").hidden=true;$("gate").hidden=false;$("gate-guide").hidden=!API;$("gate-err").textContent=msg||"";
   if(!API){$("gate-msg").textContent="아직 시트와 연결되지 않았어요. 연결이 끝나면 여기서 비밀번호를 입력해 열 수 있어요.";$("gate-form").hidden=true;return}
   $("pass").value="";$("pass").focus();
 }
-function showApp(){$("gate").hidden=true;$("gate-guide").hidden=true;$("app").hidden=false;setGuide(!guideOff(),false)}
+function showApp(){$("gate").hidden=true;$("gate-guide").hidden=true;$("app").hidden=false;setGuide(!guideOff(),false);route()}
 function apply(res){items=Array.isArray(res.items)?res.items:[];today=S(res.today);loaded=true;
-  var d=new Date();$("sync").className="sync";$("sync").textContent=pad(d.getHours())+":"+pad(d.getMinutes())+" 기준";render()}
+  canUpload=!!res.canUpload;if(Array.isArray(res.categories))categories=res.categories.map(S);
+  $("nav-upload").hidden=!canUpload;fillCats();
+  var d=new Date();$("sync").className="sync";$("sync").textContent=pad(d.getHours())+":"+pad(d.getMinutes())+" 기준";render();route()}
 
 function load(quiet){
   if(busy)return Promise.resolve();
@@ -229,7 +328,7 @@ function load(quiet){
   return call({action:"list"}).then(function(res){
     if(res&&res.ok){apply(res);return true}
     if(res&&(res.error==="wrong_pass"||res.error==="locked"||res.error==="not_configured")){
-      if(res.error==="wrong_pass"){pass="";try{localStorage.removeItem("bpd-pass")}catch(e){}}
+      if(res.error==="wrong_pass"){pass="";ls("bpd-pass",null)}
       showGate(errText(res.error));return false}
     throw new Error(res&&res.error||"error");
   }).catch(function(){$("sync").className="sync bad";$("sync").textContent="연결이 안 돼요. 새로고침을 눌러 주세요.";if(!loaded)render();return false});
@@ -268,7 +367,7 @@ function row(x){
   if(!paid&&x.memo)li.append(h("div",{class:"memo",text:S(x.memo)}));
   if(paid){var st=fmtStamp(x.paidAt);li.append(h("div",{class:"memo",text:st?st+" 처리":"처리 완료"}))}
   var tools=h("div",{class:"tools"});
-  if(isHttps(x.sourceUrl))tools.append(h("a",{class:"link",href:x.sourceUrl,target:"_blank",rel:"noopener noreferrer",text:"플로우 원본"}));
+  if(isHttps(x.sourceUrl))tools.append(h("a",{class:"link",href:x.sourceUrl,target:"_blank",rel:"noopener noreferrer",text:"증빙 원본"}));
   var acts=h("div",{class:"acts"}),prev=x.status==="seen"?"seen":"open";
   if(paid)acts.append(h("button",{class:"btn",type:"button",disabled:busy,text:"되돌리기",onclick:function(){setStatus(x.id,x.seenAt?"seen":"open","되돌렸어요.")}}));
   else{
@@ -304,18 +403,142 @@ function render(){
   $("btn-more").hidden=showAllPaid||paid.length<=6;
 }
 
-function start(){
-  showApp();render();
-  load().then(function(ok){if(!ok)return;clearInterval(timer);timer=setInterval(function(){if(!document.hidden)load(true)},120000)});
+/* 화면 전환 */
+function route(){
+  var v=location.hash.replace("#","");if(v!=="upload"&&v!=="files")v="pay";
+  if(v==="upload"&&!canUpload)v="pay";
+  view=v;
+  ["pay","upload","files"].forEach(function(n){$("view-"+n).hidden=n!==v;var a=$("nav-"+n);if(n===v)a.setAttribute("aria-current","page");else a.removeAttribute("aria-current")});
+  if(v==="files"&&files===null)loadFiles();
+  if(v==="upload")syncKind();
 }
+
+/* 올리기 */
+function fillCats(){var s=$("u-cat");if(s.options.length||!categories.length)return;categories.forEach(function(c){s.append(h("option",{value:c,text:c}))})}
+function upKind(){return document.querySelector('input[name="up-kind"]:checked').value}
+function syncKind(){
+  var k=upKind();
+  document.querySelectorAll("#up-form [data-for]").forEach(function(el){el.hidden=el.getAttribute("data-for").split(" ").indexOf(k)<0});
+  $("l-title").textContent=k==="sale"?"판매 내용":"제목";
+  $("u-title").placeholder=k==="sale"?"엽서 1개 판매":"한국 입고 11월 인보이스";
+  $("l-file").textContent=k==="expense"?"영수증 (있으면)":"파일";
+  $("l-amount").textContent=k==="file"?"금액 (EUR, 있으면)":"금액 (EUR)";
+  if(!$("u-date").value&&today)$("u-date").value=today;
+  if(!$("u-by").value)$("u-by").value=ls("bpd-by");
+  $("up-err").textContent="";
+}
+var EXT={jpg:"image/jpeg",jpeg:"image/jpeg",png:"image/png",webp:"image/webp",pdf:"application/pdf",csv:"text/csv",xlsx:"application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"};
+function fileType(f){var t=S(f.type);var ok=Object.keys(EXT).some(function(k){return EXT[k]===t});if(ok)return t;var m=/\.([a-z0-9]+)$/i.exec(S(f.name));return m&&EXT[m[1].toLowerCase()]||""}
+function toB64(blob){return new Promise(function(res,rej){var r=new FileReader();r.onload=function(){res(S(r.result).split(",")[1]||"")};r.onerror=function(){rej(new Error("read"))};r.readAsDataURL(blob)})}
+function shrink(f){
+  return new Promise(function(res){
+    var url=URL.createObjectURL(f),img=new Image();
+    img.onload=function(){URL.revokeObjectURL(url);
+      var max=2000,w=img.naturalWidth,ht=img.naturalHeight,s=Math.min(1,max/Math.max(w,ht));
+      if(s===1&&f.size<700000){res(null);return}
+      var c=document.createElement("canvas");c.width=Math.round(w*s);c.height=Math.round(ht*s);
+      c.getContext("2d").drawImage(img,0,0,c.width,c.height);
+      c.toBlob(function(b){res(b&&b.size<f.size?b:null)},"image/jpeg",0.82)};
+    img.onerror=function(){URL.revokeObjectURL(url);res(null)};
+    img.src=url});
+}
+function prepFile(f){
+  var type=fileType(f);
+  if(!type)return Promise.reject(new Error("type"));
+  var p=/^image\//.test(type)?shrink(f):Promise.resolve(null);
+  return p.then(function(small){var blob=small||f,t=small?"image/jpeg":type;
+    if(blob.size>15*1024*1024)throw new Error("size");
+    return toB64(blob).then(function(d){return{name:S(f.name),type:t,data:d}})});
+}
+$("up-form").addEventListener("change",function(e){if(e.target&&e.target.name==="up-kind")syncKind()});
+$("up-form").addEventListener("submit",function(ev){
+  ev.preventDefault();if(upBusy)return;
+  var k=upKind(),err=$("up-err");err.textContent="";
+  var date=$("u-date").value,amountRaw=$("u-amount").value.trim().replace(/\s/g,"").replace(",","."),amount=Number(amountRaw);
+  var f=$("u-file").files&&$("u-file").files[0],by=$("u-by").value.trim();
+  var body={date:date,by:by};
+  if(dayNum(date)==null){err.textContent="날짜를 골라 주세요.";$("u-date").focus();return}
+  if(k==="expense"){
+    body.action="cash.add";body.kind="expense";body.title=$("u-item").value.trim();body.detail=$("u-detail").value.trim();body.category=$("u-cat").value;body.payee=$("u-payee").value.trim();
+    if(!body.title){err.textContent="지출 항목명을 적어 주세요.";$("u-item").focus();return}
+    if(!body.detail){err.textContent="상세 내역을 적어 주세요.";$("u-detail").focus();return}
+  }else if(k==="sale"){
+    body.action="cash.add";body.kind="sale";body.title=$("u-title").value.trim();
+    if(!body.title){err.textContent="판매 내용을 적어 주세요.";$("u-title").focus();return}
+  }else{
+    body.action="file.add";body.kind=$("u-fkind").value;body.title=$("u-title").value.trim();
+    if(!body.title){err.textContent="제목을 적어 주세요.";$("u-title").focus();return}
+    if(!f){err.textContent="올릴 파일을 골라 주세요.";$("u-file").focus();return}
+  }
+  if(k!=="file"||amountRaw){
+    if(!amountRaw||!(amount>0)){err.textContent="금액을 숫자로 적어 주세요.";$("u-amount").focus();return}
+    body.amount=amount;
+  }
+  ls("bpd-by",by||null);
+  upBusy=true;$("up-btn").disabled=true;$("up-btn").textContent="올리는 중…";
+  var done=function(){upBusy=false;$("up-btn").disabled=false;$("up-btn").textContent="올리기"};
+  var p=(f&&k!=="sale")?prepFile(f):Promise.resolve(null);
+  p.then(function(file){if(file)body.file=file;return call(body)}).then(function(res){
+    done();
+    if(res&&res.ok){
+      toast(k==="expense"?"현금 지출을 기록했어요.":k==="sale"?"현금 매출을 기록했어요.":"파일을 올렸어요.");
+      ["u-amount","u-item","u-detail","u-title","u-payee"].forEach(function(id){$(id).value=""});$("u-file").value="";files=null;return}
+    err.textContent=res&&res.error==="server_error"&&res.message?"올리지 못했어요: "+S(res.message):errText(res&&res.error);
+  }).catch(function(e){done();
+    err.textContent=e&&e.message==="type"?"JPG, PNG, PDF, CSV, XLSX 파일만 올릴 수 있어요.":e&&e.message==="size"?"파일이 너무 커요. 15MB 이하로 올려 주세요.":"올리지 못했어요. 연결을 확인하고 다시 해 주세요."});
+});
+
+/* 자료실 */
+function loadFiles(){
+  if(filesBusy)return;filesBusy=true;$("files-empty").hidden=false;$("files-empty").textContent="목록을 불러오는 중…";
+  call({action:"files.list"}).then(function(res){filesBusy=false;
+    if(res&&res.ok){files=Array.isArray(res.files)?res.files:[];renderFiles();return}
+    files=[];renderFiles();$("files-empty").textContent=errText(res&&res.error);
+  }).catch(function(){filesBusy=false;files=[];renderFiles();$("files-empty").textContent="목록을 불러오지 못했어요. 새로고침을 눌러 주세요."});
+}
+function setOptions(sel,first,vals){var cur=sel.value;sel.replaceChildren(h("option",{value:"",text:first}));vals.forEach(function(v){sel.append(h("option",{value:v,text:v}))});if(vals.indexOf(cur)>=0)sel.value=cur}
+function renderFiles(){
+  var all=files||[],kinds=[],months=[];
+  all.forEach(function(f){if(f.kind&&kinds.indexOf(f.kind)<0)kinds.push(f.kind);var m=S(f.date).slice(0,7);if(m&&months.indexOf(m)<0)months.push(m)});
+  months.sort().reverse();setOptions($("ff-kind"),"모든 종류",kinds);setOptions($("ff-month"),"모든 달",months);
+  var fk=$("ff-kind").value,fm=$("ff-month").value;
+  var list=all.filter(function(f){return(!fk||f.kind===fk)&&(!fm||S(f.date).slice(0,7)===fm)});
+  var ul=$("files");ul.replaceChildren.apply(ul,list.map(function(f){
+    var btn=h("button",{class:"btn",type:"button",text:"내려받기"});
+    btn.addEventListener("click",function(){download(f,btn)});
+    return h("li",{class:"file"},
+      h("div",null,
+        h("div",{class:"f-meta"},h("span",{text:S(f.date).replace(/-/g,".")}),h("span",{class:"chip",text:S(f.kind)})),
+        h("div",{class:"f-ttl",text:S(f.title)||S(f.name)}),
+        h("div",{class:"f-sub",text:[S(f.name),f.sizeKb?(f.sizeKb>=1024?(f.sizeKb/1024).toFixed(1)+"MB":Math.round(f.sizeKb)+"KB"):"",S(f.by)].filter(Boolean).join(" · ")})),
+      h("div",{class:"f-amt",text:f.amount!=null?money(f.amount,"EUR"):""}),btn)}));
+  $("files-count").textContent=all.length?list.length+"개":"";
+  var em=$("files-empty");em.hidden=list.length>0;
+  if(!list.length)em.textContent=all.length?"조건에 맞는 자료가 없어요.":"아직 올라온 자료가 없어요."+(canUpload?" 올리기에서 첫 자료를 올려 보세요.":"");
+}
+function download(f,btn){
+  if(btn.disabled)return;btn.disabled=true;btn.textContent="받는 중…";
+  call({action:"file.get",id:f.id}).then(function(res){
+    btn.disabled=false;btn.textContent="내려받기";
+    if(!res||!res.ok){toast(res&&res.error==="not_found"?"파일을 찾지 못했어요.":errText(res&&res.error));return}
+    var bin=atob(S(res.data)),n=bin.length,u8=new Uint8Array(n);for(var i=0;i<n;i++)u8[i]=bin.charCodeAt(i);
+    var url=URL.createObjectURL(new Blob([u8],{type:S(res.type)||"application/octet-stream"}));
+    var a=h("a",{href:url,download:S(res.name)||S(f.name)||"file"});document.body.append(a);a.click();a.remove();
+    setTimeout(function(){URL.revokeObjectURL(url)},60000);
+  }).catch(function(){btn.disabled=false;btn.textContent="내려받기";toast("내려받지 못했어요. 다시 눌러 주세요.")});
+}
+$("ff-kind").addEventListener("change",renderFiles);$("ff-month").addEventListener("change",renderFiles);
+$("btn-files-refresh").addEventListener("click",loadFiles);
+
+function startTimer(){clearInterval(timer);timer=setInterval(function(){if(!document.hidden&&view==="pay")load(true)},120000)}
+function start(){showApp();render();load().then(function(ok){if(ok)startTimer()})}
 $("gate-form").addEventListener("submit",function(ev){
   ev.preventDefault();var v=$("pass").value;
   if(!v){$("gate-err").textContent="비밀번호를 입력해 주세요.";return}
   pass=v;$("gate-btn").disabled=true;$("gate-err").textContent="";
   call({action:"list"}).then(function(res){
     $("gate-btn").disabled=false;
-    if(res&&res.ok){try{localStorage.setItem("bpd-pass",pass)}catch(e){}showApp();apply(res);
-      clearInterval(timer);timer=setInterval(function(){if(!document.hidden)load(true)},120000);return}
+    if(res&&res.ok){ls("bpd-pass",pass);showApp();apply(res);startTimer();return}
     pass="";$("gate-err").textContent=errText(res&&res.error);
   }).catch(function(){$("gate-btn").disabled=false;pass="";$("gate-err").textContent=errText()});
 });
@@ -323,9 +546,10 @@ $("btn-guide").addEventListener("click",function(){var on=$("guide").hidden;setG
   if(on&&!window.matchMedia("(min-width:1340px)").matches)$("guide").scrollIntoView({block:"nearest"})});
 $("btn-guide-close").addEventListener("click",function(){setGuide(false,true)});
 $("btn-refresh").addEventListener("click",function(){load()});
-$("btn-lock").addEventListener("click",function(){pass="";items=[];loaded=false;try{localStorage.removeItem("bpd-pass")}catch(e){}showGate("")});
+$("btn-lock").addEventListener("click",function(){pass="";items=[];files=null;loaded=false;canUpload=false;ls("bpd-pass",null);location.hash="";showGate("")});
 $("btn-more").addEventListener("click",function(){showAllPaid=true;render()});
-document.addEventListener("visibilitychange",function(){if(!document.hidden&&pass&&!$("app").hidden)load(true)});
+window.addEventListener("hashchange",route);
+document.addEventListener("visibilitychange",function(){if(!document.hidden&&pass&&!$("app").hidden&&view==="pay")load(true)});
 
 if(!API||!pass)showGate("");else start();
 })();
