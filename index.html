@@ -539,7 +539,7 @@ function renderFiles(){
       h("div",null,
         h("div",{class:"f-meta"},h("span",{text:S(f.date).replace(/-/g,".")}),h("span",{class:"chip",text:S(f.kind)})),
         h("div",{class:"f-ttl",text:S(f.title)||S(f.name)}),
-        h("div",{class:"f-sub",text:[S(f.name),f.sizeKb?(f.sizeKb>=1024?(f.sizeKb/1024).toFixed(1)+"MB":Math.round(f.sizeKb)+"KB"):"",S(f.by)].filter(Boolean).join(" · ")})),
+        h("div",{class:"f-sub",text:[S(f.method),S(f.payee),S(f.name),f.sizeKb?(f.sizeKb>=1024?(f.sizeKb/1024).toFixed(1)+"MB":Math.round(f.sizeKb)+"KB"):"",S(f.by)].filter(Boolean).join(" · ")})),
       h("div",{class:"f-amt",text:f.amount!=null?money(f.amount,"EUR"):""}),btn)}));
   $("files-count").textContent=all.length?list.length+"개":"";
   var em=$("files-empty");em.hidden=list.length>0;
@@ -565,7 +565,7 @@ function zipShown(){
   if(list.length>150){toast("한 번에 150개까지 묶을 수 있어요. 월이나 종류로 좁혀 주세요.");return}
   var btn=$("btn-zip"),label=btn.textContent,fk=$("ff-kind").value,fm=$("ff-month").value;
   zipBusy=true;btn.disabled=true;btn.textContent="준비 중…";
-  var zip,used={},missed=0,rows=[["날짜","종류","제목","금액(EUR)","파일명","올린 사람"].map(csvCell).join(",")];
+  var zip,used={},missed=0,rows=[["날짜","종류","제목","금액(EUR)","지급 방법","카테고리","지급처","파일명","올린 사람","원본 링크"].map(csvCell).join(",")];
   zipLib().then(function(){zip=new window.JSZip();
     return list.reduce(function(chain,f,i){return chain.then(function(){
       btn.textContent=(i+1)+"/"+list.length+" 받는 중…";
@@ -573,7 +573,7 @@ function zipShown(){
         if(!res||!res.ok){missed++;return}
         var name=S(res.name)||S(f.name)||("file-"+(i+1));if(used[name]){var dot=name.lastIndexOf(".");name=(dot>0?name.slice(0,dot):name)+" ("+(i+1)+")"+(dot>0?name.slice(dot):"")}used[name]=1;
         zip.file(name,bytes(res.data));
-        rows.push([f.date,f.kind,f.title,f.amount!=null?Number(f.amount).toFixed(2):"",name,f.by].map(csvCell).join(","));
+        rows.push([f.date,f.kind,f.title,f.amount!=null?Number(f.amount).toFixed(2):"",f.method,f.category,f.payee,name,f.by,f.source].map(csvCell).join(","));
       })})},Promise.resolve())
   }).then(function(){
     zip.file("목록.csv","\ufeff"+rows.join("\r\n"));
