@@ -21,6 +21,8 @@ const COLS = {
 };
 const STATUS_TO_KEY = { '요청': 'open', '확인': 'seen', '완료': 'paid' };
 const KEY_TO_STATUS = { open: '요청', seen: '확인', paid: '완료' };
+const LEDGER_NAME = /^\d{4} 지출 내역$/;  // 완료하면 처리 유무를 함께 체크할 탭
+const DEFAULT_DUE_DAYS = 7;   // 마감일을 비워 두면 등록일에서 이만큼 뒤로 잡는다
 const MAX_FAILS = 20;        // 틀린 비밀번호가 10분 안에 이만큼 쌓이면
 const LOCK_SECONDS = 600;    // 10분 동안 모든 요청을 막는다
 
@@ -83,10 +85,54 @@ function stamp_(v, tz) {
   return String(v || '').trim();
 }
 
+function addDays_(day, n) {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(day);
+  const d = new Date(Date.UTC(+m[1], +m[2] - 1, +m[3]) + n * 86400000);
+  return Utilities.formatDate(d, 'UTC', 'yyyy-MM-dd');
+}
+
+// 손으로 추가한 줄의 빈 칸을 채운다: ID, 상태(요청), 등록일(오늘), 마감일(등록일 + 7일).
+function fillDefaults_(ctx, values, idx) {
+  const today = Utilities.formatDate(new Date(), ctx.tz, 'yyyy-MM-dd');
+  let changed = false;
+  for (let r = 1; r < values.length; r++) {
+    const row = values[r];
+    if (!String(row[idx.title] || '').trim()) continue;
+    const set = function (key, v) {
+      // 날짜는 시트 시간대의 자정으로 넣어야 시트의 날짜 계산과 맞는다.
+      const cell = (key === 'due' || key === 'createdAt') ? Utilities.parseDate(v, ctx.tz, 'yyyy-MM-dd') : v;
+      ctx.sh.getRange(r + 1, idx[key] + 1).setValue(cell);
+      row[idx[key]] = cell;
+      changed = true;
+    };
+    if (!String(row[idx.id] || '').trim()) set('id', 'r-' + Utilities.getUuid().slice(0, 8));
+    if (!String(row[idx.status] || '').trim()) set('status', '요청');
+    let created = day_(row[idx.createdAt], ctx.tz);
+    if (!created) { created = today; set('createdAt', today); }
+    if (!day_(row[idx.due], ctx.tz) && !String(row[idx.due] || '').trim()) set('due', addDays_(created, DEFAULT_DUE_DAYS));
+  }
+  if (changed) SpreadsheetApp.flush();
+  return changed;
+}
+
 function list_() {
   const ctx = sheet_();
-  const values = ctx.sh.getDataRange().getValues();
+  let values = ctx.sh.getDataRange().getValues();
   const idx = headerIndex_(values[0].map(String));
+  const needs = values.some(function (row, r) {
+    return r > 0 && String(row[idx.title] || '').trim() &&
+      (!String(row[idx.id] || '').trim() || !String(row[idx.status] || '').trim() || !row[idx.due] || !row[idx.createdAt]);
+  });
+  if (needs) {
+    const lock = LockService.getScriptLock();
+    lock.waitLock(10000);
+    try {
+      values = ctx.sh.getDataRange().getValues();
+      if (fillDefaults_(ctx, values, idx)) values = ctx.sh.getDataRange().getValues();
+    } finally {
+      lock.releaseLock();
+    }
+  }
   const items = [];
   for (let r = 1; r < values.length; r++) {
     const row = values[r];
@@ -137,11 +183,31 @@ function setStatus_(id, statusKey) {
       if (statusKey === 'seen' && !row[idx.seenAt]) ctx.sh.getRange(rowNumber, idx.seenAt + 1).setValue(now);
       if (statusKey === 'open') ctx.sh.getRange(rowNumber, idx.seenAt + 1).setValue('');
     }
+    syncLedger_(ctx.ss, String(row[idx.sourceUrl] || '').trim(), Number(row[idx.amount]), statusKey === 'paid');
     SpreadsheetApp.flush();
   } finally {
     lock.releaseLock();
   }
   return list_();
+}
+
+// "YYYY 지출 내역" 탭에서 증빙자료 링크와 금액이 같은 줄이 정확히 하나일 때만 처리 유무를 맞춘다.
+function syncLedger_(ss, link, amount, paid) {
+  if (!link || !isFinite(amount)) return;
+  const hits = [];
+  ss.getSheets().forEach(function (sh) {
+    if (!LEDGER_NAME.test(sh.getName())) return;
+    const values = sh.getDataRange().getValues();
+    const head = values[0].map(String);
+    const cLink = head.indexOf('증빙자료 링크'), cAmt = head.indexOf('금액(EUR)'), cDone = head.indexOf('처리 유무');
+    if (cLink < 0 || cAmt < 0 || cDone < 0) return;
+    for (let r = 1; r < values.length; r++) {
+      if (String(values[r][cLink] || '').trim() === link && Math.abs(Number(values[r][cAmt]) - amount) < 0.005) {
+        hits.push(sh.getRange(r + 1, cDone + 1));
+      }
+    }
+  });
+  if (hits.length === 1) hits[0].setValue(paid);
 }
 
 function json_(obj) {
